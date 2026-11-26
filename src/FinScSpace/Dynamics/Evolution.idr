@@ -83,6 +83,23 @@ Show DynamicsParams where
     ", decay=" ++ show p.dpDecayNum ++ "/" ++ show p.dpDecayDen ++
     ", coup=" ++ show p.dpLinkCoup ++ ")"
 
+||| Sterling recognition predicate certifying non-degenerate Pythagorean generator `dpGenM0 >= 2`,
+||| positive cutoff/decay denominators (`dpLoadCutDiv > 0`, `0 <= dpDecayNum <= dpDecayDen`, `dpDecayDen > 0`),
+||| non-negative link coupling (`dpLinkCoup >= 0`), and positive pass counts on `ModeFactor`.
+public export
+isValidDynamicsParams : DynamicsParams -> Bool
+isValidDynamicsParams p =
+  p.dpGenM0 >= 2 &&
+  p.dpLoadCutDiv > 0 &&
+  p.dpDecayDen > 0 &&
+  p.dpDecayNum >= 0 &&
+  p.dpDecayNum <= p.dpDecayDen &&
+  p.dpLinkCoup >= 0 &&
+  (case p.dpMode of
+     ModeLinear             => True
+     ModeFactor (S _) (S _) => True
+     ModeFactor _     _     => False)
+
 public export
 canonDynamicsParams : StepMode -> DynamicsParams
 canonDynamicsParams ModeLinear =

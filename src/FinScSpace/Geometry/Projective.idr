@@ -190,7 +190,7 @@ record Rotor where
 public export
 isValidRotor : Rotor -> Bool
 isValidRotor r =
-  (case checkBoxBoundsBy (\_ => True) r.rotorBivector of Just _ => True; Nothing => False) &&
+  isCanonicalBox r.rotorBivector &&
   not (boxIsZero r.rotorScalar && r.rotorBivector == BoxLeaf)
 
 public export
