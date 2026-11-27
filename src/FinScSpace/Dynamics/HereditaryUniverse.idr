@@ -181,36 +181,37 @@ Show RootUnpackAcc where
     "RootUnpackAcc(kept=" ++ show u.keptNonField ++
     ", state=" ++ show u.stateData ++ ")"
 
-public export
-decodeRootEntry : Configuration -> BoxInt -> (Box BoxInt Configuration, EvolutionState PureMultiset)
-decodeRootEntry entry mult =
-  if isSiteKey entry
-    then (BoxLeaf, MkEvolutionState (addAtMaxelEdge entry entry mult emptyMaxel) emptyMaxel emptyMaxel)
-    else case unpackEdgeKey entry of
-           Just (a, b) =>
-             (BoxLeaf, if compare a b == LT
-                         then MkEvolutionState (addAtMaxelEdge a b mult emptyMaxel) emptyMaxel emptyMaxel
-                         else neutral)
-           Nothing =>
-             case unpackLoadKey entry of
-               Just loadM =>
-                 (BoxLeaf, if mult == MkBoxInt 1 then MkEvolutionState emptyMaxel (unpackHMSetToSymMaxel loadM) emptyMaxel else neutral)
-               Nothing =>
-                 case unpackThrottleKey entry of
-                   Just thrM =>
-                     (BoxLeaf, if mult == MkBoxInt 1 then MkEvolutionState emptyMaxel emptyMaxel (unpackHMSetToSymMaxel thrM) else neutral)
-                   Nothing =>
-                     (singletonBox entry mult, neutral)
-
-||| Single-pass zero-copy decoder from `root : Configuration` to `EvolutionState PureMultiset` via `<+>`.
+||| Direct single-pass decoder from `root : Configuration` to `EvolutionState PureMultiset`
+||| updating only the single target channel per entry (zero per-entry `EvolutionState` / `unionBox` overhead).
 public export
 unpackRootToEvolutionState : Configuration -> RootUnpackAcc
 unpackRootToEvolutionState (MkHMSet rootBox) =
-  foldBox (\entry, mult, acc =>
-             let (kBox, stDelta) = decodeRootEntry entry mult
-             in MkRootUnpackAcc (acc.keptNonField <+> kBox) (acc.stateData <+> stDelta))
-          (MkRootUnpackAcc BoxLeaf neutral)
-          rootBox
+  let (kept, pol, ld, thr) =
+        foldBox (\entry, mult, (kAcc, pAcc, lAcc, tAcc) =>
+                   if isSiteKey entry
+                     then (kAcc, addAtMaxelEdge entry entry mult pAcc, lAcc, tAcc)
+                     else case unpackEdgeKey entry of
+                            Just (a, b) =>
+                              if compare a b == LT
+                                then (kAcc, addAtMaxelEdge a b mult pAcc, lAcc, tAcc)
+                                else (kAcc, pAcc, lAcc, tAcc)
+                            Nothing =>
+                              case unpackLoadKey entry of
+                                Just loadM =>
+                                  if mult == MkBoxInt 1
+                                    then (kAcc, pAcc, lAcc <+> unpackHMSetToSymMaxel loadM, tAcc)
+                                    else (kAcc, pAcc, lAcc, tAcc)
+                                Nothing =>
+                                  case unpackThrottleKey entry of
+                                    Just thrM =>
+                                      if mult == MkBoxInt 1
+                                        then (kAcc, pAcc, lAcc, tAcc <+> unpackHMSetToSymMaxel thrM)
+                                        else (kAcc, pAcc, lAcc, tAcc)
+                                    Nothing =>
+                                      (addAtKeyBox entry mult kAcc, pAcc, lAcc, tAcc))
+                (BoxLeaf, emptyMaxel, emptyMaxel, emptyMaxel)
+                rootBox
+  in MkRootUnpackAcc kept (MkEvolutionState pol ld thr)
 
 ||| Verifies explicitly that every active edge pair, load dipole, and throttle dipole
 ||| inside `root` appears with its canonical opposing partner.
