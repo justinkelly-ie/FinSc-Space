@@ -296,11 +296,10 @@ stepCausalLoadMaxel unitSt lagDiv loadCutDiv decayNum decayDen actSrcM oldLoad =
     else
       let rawMin  = tdivPosBox lagDiv loadCutDiv
           minCut  = if rawMin < 1 then 1 else rawMin
-          decayed = if isEmptyMaxel oldLoad || decayDen <= 0
+          decayed = if isEmptyMaxel oldLoad || decayDen <= 0 || boxIsZero decayNum
                       then emptyMaxel
-                      else scaleDivPruneMaxel decayDen minCut
-                             (scaleM decayNum
-                                (shiftConvolveMaxel oldLoad unitSt))
+                      else mulDivPruneMaxel decayNum decayDen minCut
+                             (shiftConvolveMaxel oldLoad unitSt)
       in decayed <+> pruneMinMaxel minCut actSrcM
 
 ||| Canonical start vertex `s` when `(a, b)` spans an undirected step along `stepDir`.
@@ -482,6 +481,19 @@ stepDynamicsWith ax p st =
   case p.dpMode of
     ModeLinear       => stepDynamicsCore ax 1  1  0          p.dpLoadCutDiv p.dpDecayNum p.dpDecayDen 0            p.dpGenM0 st
     ModeFactor oP iT => stepDynamicsCore ax oP iT p.dpLagDiv p.dpLoadCutDiv p.dpDecayNum p.dpDecayDen p.dpLinkCoup p.dpGenM0 st
+
+||| Evaluates `steps` consecutive blind evolution sweeps over `EvolutionState k`.
+public export
+stepDynamicsStepsWith :
+  GroupCoord k =>
+  AxisBasis k ->
+  Nat ->
+  DynamicsParams ->
+  EvolutionState k ->
+  EvolutionState k
+stepDynamicsStepsWith _  Z       _ st = st
+stepDynamicsStepsWith ax (S rem) p st =
+  stepDynamicsStepsWith ax rem p (fst (stepDynamicsWith ax p st))
 
 ||| Single streaming step over `EvolutionState k` charging `GohBound` only on `StreamYield`.
 public export

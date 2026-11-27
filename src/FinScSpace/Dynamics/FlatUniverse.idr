@@ -49,6 +49,17 @@ injectFlatState :
 injectFlatState delta (MkFlatBox basis state) =
   App1.pure1 (MkFlatBox basis (state <+> delta))
 
+||| Evaluates `steps` blind local evolution sweeps under explicit `DynamicsParams`.
+export
+stepFlatStepsWith :
+  GroupCoord k =>
+  Nat ->
+  DynamicsParams ->
+  (1 u : FlatBlackBox k) ->
+  App1 e (FlatBlackBox k)
+stepFlatStepsWith steps params (MkFlatBox basis state) =
+  App1.pure1 (MkFlatBox basis (stepDynamicsStepsWith basis steps params state))
+
 ||| Blind local evolution step under explicit `DynamicsParams`.
 export
 stepFlatWith :
@@ -56,8 +67,7 @@ stepFlatWith :
   DynamicsParams ->
   (1 u : FlatBlackBox k) ->
   App1 e (FlatBlackBox k)
-stepFlatWith params (MkFlatBox basis state) =
-  App1.pure1 (MkFlatBox basis (fst (stepDynamicsWith basis params state)))
+stepFlatWith = stepFlatStepsWith 1
 
 ||| Universal non-perturbing external projection on `FlatBlackBox k` carrying `0 same : uOut = uIn`.
 export

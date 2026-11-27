@@ -231,13 +231,19 @@ verifyRootBalancedDipoles (MkHMSet rootBox) =
                       Nothing   => True)
          rootBox
 
+||| Model B multi-sweep closed dispatcher unpacking `root` once, running `steps` sweeps, and repacking once.
+public export
+stepHereditaryStepsWithRoot : (minDim, steps : Nat) -> DynamicsParams -> Configuration -> Configuration
+stepHereditaryStepsWithRoot _      Z     _      root = root
+stepHereditaryStepsWithRoot minDim steps params root =
+  let unp = unpackRootToEvolutionState root
+      stF = stepDynamicsStepsWith (pureMSetBasis minDim) steps params unp.stateData
+  in packEvolutionStateToRoot unp.keptNonField stF
+
 ||| Model B closed sweep dispatcher under explicit `DynamicsParams` and `minDim` base axes.
 public export
 stepHereditaryWithRoot : (minDim : Nat) -> DynamicsParams -> Configuration -> Configuration
-stepHereditaryWithRoot minDim params root =
-  let unp      = unpackRootToEvolutionState root
-      (st1, _) = stepDynamicsWith (pureMSetBasis minDim) params unp.stateData
-  in packEvolutionStateToRoot unp.keptNonField st1
+stepHereditaryWithRoot minDim = stepHereditaryStepsWithRoot minDim 1
 
 public export
 checkTagFreePackUnpackRoundTrip : Bool
@@ -295,6 +301,16 @@ injectHereditaryState :
 injectHereditaryState delta (MkHereditaryBox root) =
   App1.pure1 (MkHereditaryBox (root <+> packEvolutionStateToRoot BoxLeaf delta))
 
+||| Evaluates `steps` blind local evolution sweeps directly inside `root : Configuration`.
+export
+stepHereditaryStepsWith :
+  (minDim, steps : Nat) ->
+  DynamicsParams ->
+  (1 u : HereditaryBlackBox) ->
+  App1 e HereditaryBlackBox
+stepHereditaryStepsWith minDim steps params (MkHereditaryBox root) =
+  App1.pure1 (MkHereditaryBox (stepHereditaryStepsWithRoot minDim steps params root))
+
 ||| Blind local evolution step directly inside `root : Configuration` under explicit `DynamicsParams` and `minDim`.
 export
 stepHereditaryWith :
@@ -302,8 +318,7 @@ stepHereditaryWith :
   DynamicsParams ->
   (1 u : HereditaryBlackBox) ->
   App1 e HereditaryBlackBox
-stepHereditaryWith minDim params (MkHereditaryBox root) =
-  App1.pure1 (MkHereditaryBox (stepHereditaryWithRoot minDim params root))
+stepHereditaryWith minDim = stepHereditaryStepsWith minDim 1
 
 ||| Universal non-perturbing external projection (`0 same : uOut = uIn`), observer-agnostic
 ||| across `FinSc-Lens` (`applyExternalLens lens`), projective frames, or raw readouts.
