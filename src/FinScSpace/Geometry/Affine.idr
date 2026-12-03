@@ -251,15 +251,17 @@ triangleQuadrea : Ord k => Maxel BoxInt k k SymForm -> (v1, v2 : Box BoxInt k) -
 triangleQuadrea g v1 v2 =
   archimedesQuadrea (metricQuadrance g v1) (metricQuadrance g v2) (metricQuadrance g (subM v2 v1))
 
-||| Intrinsic scaled (`2 * G`) 3x3 symmetric vertex Gram `Maxel` from 3 spoke quadrances
-||| `(q01, q02, q03)` and 3 opposite triangle-base quadrances `(q12, q23, q31)`.
+||| Intrinsic scaled (`2 * G`) 3x3 symmetric vertex Gram `Maxel` from a `SymForm` 4-vertex
+||| edge-quadrance `Maxel BoxInt (Fin 4) (Fin 4) SymForm` (`0` = apex, `1,2,3` = star vertices).
 public export
-gramFromQuadrances3 : (q01, q02, q03, q12, q23, q31 : BoxInt) -> Maxel BoxInt (Fin 3) (Fin 3) SymForm
-gramFromQuadrances3 q01 q02 q03 q12 q23 q31 =
-  setMaxelEdge FZ (FS FZ) (q01 + q02 - q12) $
-  setMaxelEdge FZ (FS (FS FZ)) (q01 + q03 - q31) $
-  setMaxelEdge (FS FZ) (FS (FS FZ)) (q02 + q03 - q23) $
-  diagEmbedMaxel (vec3Box (2 * q01) (2 * q02) (2 * q03))
+gramFromEdgeQuadrances : Maxel BoxInt (Fin 4) (Fin 4) SymForm -> Maxel BoxInt (Fin 3) (Fin 3) SymForm
+gramFromEdgeQuadrances q =
+  let q0 : Fin 3 -> BoxInt
+      q0 i = lookupMaxel FZ (FS i) q
+  in fromListMaxel
+       [ (i, j, if i == j then 2 * q0 i else q0 i + q0 j - lookupMaxel (FS i) (FS j) q)
+       | i <- [FZ, FS FZ, FS (FS FZ)], j <- [FZ, FS FZ, FS (FS FZ)], i <= j
+       ]
 
 ||| Exact 3x3 determinant of a symmetric `Fin 3` `Maxel` (`> 0` spherical, `0` flat, `< 0` saddle).
 public export

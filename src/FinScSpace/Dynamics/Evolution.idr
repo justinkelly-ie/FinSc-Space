@@ -202,16 +202,6 @@ seedBoundDipole : {n : Nat} -> Ord k => AxisBasis k -> (posVec, negVec : Space n
 seedBoundDipole ax posVec negVec amp =
   seedDipoleSites (mkCoord ax posVec) (mkCoord ax negVec) amp
 
-public export
-transverseEnv4 : Ord k => (SignedCoord -> k) -> (t0 : SignedCoord) -> (halfA, fullA : BoxInt) -> Box BoxInt k
-transverseEnv4 mkAxisCoord t0 halfA fullA =
-  fromListBox
-    [ (mkAxisCoord (t0 - 1), halfA)
-    , (mkAxisCoord t0,       fullA)
-    , (mkAxisCoord (t0 + 1), fullA)
-    , (mkAxisCoord (t0 + 2), halfA)
-    ]
-
 ||| Balanced zero-sum 4-layer directed pulse propagating along `+X` with envelope along `transAxis`.
 public export
 seedDirectedPulse :
@@ -226,7 +216,11 @@ seedDirectedPulse ax center@(x0 :: rest) transAxis amp =
   let t0        = indexSpace transAxis center
       baseTrans = ZeroZ :: rest
       halfA     = tdiv2Box amp
-      tEnv      = transverseEnv4 (\t => mkCoord ax (replaceSpace transAxis t baseTrans)) t0 halfA amp
+      mkTrans   = \t => mkCoord ax (replaceSpace transAxis t baseTrans)
+      tEnv      = fromListBox
+                    [ (mkTrans (t0 - 1), halfA), (mkTrans t0, amp)
+                    , (mkTrans (t0 + 1), amp),   (mkTrans (t0 + 2), halfA)
+                    ]
       e1        = mkCoord ax (the (Space 1) [x0 - 2])
       e2        = mkCoord ax (the (Space 1) [x0 - 1])
       e3        = mkCoord ax (the (Space 1) [x0])
