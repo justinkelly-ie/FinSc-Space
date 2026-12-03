@@ -56,8 +56,8 @@ projectToSiteMSet (MkHMSet b) = MkHMSet (filterBox isAxisAtom b)
 ||| Decodes a single-entry wrapped box `{ k : expectedW }` cleanly in O(1).
 public export
 extractSignedWrap : BoxInt -> PureMultiset -> Maybe PureMultiset
-extractSignedWrap expectedW (MkHMSet b) =
-  case extractBoxSingleton b of
+extractSignedWrap expectedW m =
+  case extractHMSetSingleton m of
     Just (k, w) => if w == expectedW then Just k else Nothing
     Nothing     => Nothing
 
@@ -212,7 +212,7 @@ quadranceOf pol =
 ||| Symmetric bilinear dot product `u^T g v` evaluated over any `SymForm` metric `Maxel`.
 public export
 metricDot : Ord k => Maxel BoxInt k k SymForm -> Box BoxInt k -> Box BoxInt k -> BoxInt
-metricDot g u v = u <.> actMaxelR (toGeneralMaxel g) v
+metricDot g u v = u <.> actMaxelR g v
 
 ||| Metric quadrance `Q_g(v) = v^T g v` over any `SymForm` metric `Maxel`.
 public export

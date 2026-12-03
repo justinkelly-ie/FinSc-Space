@@ -386,30 +386,6 @@ sweepCheckerboard ax axesBox getPol onLink acc0 =
           acc0
           axesBox
 
-public export
-record PacedPassAcc (k : Type) where
-  constructor MkPacedPassAcc
-  ppPolarity : Maxel BoxInt k k DiagAntisymForm
-  ppThrottle : Maxel BoxInt k k SymForm
-  ppYields   : Nat
-  ppSkips    : Nat
-
-public export
-Ord k => Eq (PacedPassAcc k) where
-  a == b =
-    a.ppPolarity == b.ppPolarity &&
-    a.ppThrottle == b.ppThrottle &&
-    a.ppYields == b.ppYields &&
-    a.ppSkips == b.ppSkips
-
-public export
-Show k => Show (PacedPassAcc k) where
-  show a =
-    "PacedPassAcc(pol=" ++ show a.ppPolarity ++
-    ", thr=" ++ show a.ppThrottle ++
-    ", yields=" ++ show a.ppYields ++
-    ", skips=" ++ show a.ppSkips ++ ")"
-
 ||| Blind local `StreamSkip`/`StreamYield` evolution stepper parameterized by `(outerPasses, innerTicks)`.
 public export
 stepDynamicsCore :
@@ -432,27 +408,28 @@ stepDynamicsCore ax outerPasses innerTicks lagDiv loadCutDiv decayNum decayDen l
           unitSt     = activeUnitAxesOf ax st.polarityMaxel
           actSrc0    = activeQuadranceSource (lagDiv > 0) linkCoup st.polarityMaxel
           newLoad    = stepCausalLoadMaxel unitSt lagDiv loadCutDiv decayNum decayDen actSrc0 st.loadMaxel
-          runPasses  : Nat -> PacedPassAcc k -> PacedPassAcc k
+          runPasses  : Nat -> (Maxel BoxInt k k DiagAntisymForm, Maxel BoxInt k k SymForm, Nat, Nat) ->
+                       (Maxel BoxInt k k DiagAntisymForm, Maxel BoxInt k k SymForm, Nat, Nat)
           runPasses Z acc = acc
           runPasses (S rem) acc =
-            let acc1 = sweepCheckerboard ax axesBox (.ppPolarity)
-                         (\posA, posB, pA, pB, uOld, a =>
+            let acc1 = sweepCheckerboard ax axesBox (\(polA, _, _, _) => polA)
+                         (\posA, posB, pA, pB, uOld, (polA, thrA, yA, sA) =>
                             let rawC  = if lagDiv <= 0 then 0 else linkLoadSum newLoad posA posB
                                 cost  = if rawC < lagDiv then 0 else rawC
-                                bal   = lookupMaxel posA posB a.ppThrottle
+                                bal   = lookupMaxel posA posB thrA
                                 (yCnt, sCnt, newBal) = paceStreamSteps innerTicks paceBudget cost bal
-                                thr1  = if newBal /= bal then setMaxelEdge posA posB newBal a.ppThrottle else a.ppThrottle
+                                thr1  = if newBal /= bal then setMaxelEdge posA posB newBal thrA else thrA
                                 pol1  = if yCnt == 0
-                                          then a.ppPolarity
+                                          then polA
                                           else let qt = if yCnt == innerTicks then fullTriple
                                                         else if yCnt == 1 then baseTriple
                                                         else powQuadraticTriple yCnt baseTriple
-                                               in applyLinkExchangeTriple qt posA posB pA pB uOld a.ppPolarity
-                            in MkPacedPassAcc pol1 thr1 (a.ppYields + yCnt) (a.ppSkips + sCnt))
+                                               in applyLinkExchangeTriple qt posA posB pA pB uOld polA
+                            in (pol1, thr1, yA + yCnt, sA + sCnt))
                          acc
             in runPasses rem acc1
-          pFin       = runPasses outerPasses (MkPacedPassAcc st.polarityMaxel st.throttleMaxel 0 0)
-      in (MkEvolutionState pFin.ppPolarity newLoad pFin.ppThrottle, (pFin.ppYields, pFin.ppSkips))
+      in case runPasses outerPasses (st.polarityMaxel, st.throttleMaxel, 0, 0) of
+           (polF, thrF, yF, sF) => (MkEvolutionState polF newLoad thrF, (yF, sF))
 
 ||| Evaluates one blind evolution step under explicit `DynamicsParams`.
 public export
