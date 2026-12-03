@@ -9,8 +9,7 @@ depends = base >= 0.8.0
 
 sourcedir = "src"
 
-modules = FinScSpace.Algebra.MultisetAlgebra
-        , FinScSpace.Geometry.Affine
+modules = FinScSpace.Geometry.Affine
         , FinScSpace.Geometry.Projective
         , FinScSpace.Dynamics.Evolution
         , FinScSpace.Dynamics.ClosedUniverse

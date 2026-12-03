@@ -3,6 +3,7 @@ module FinScSpace.Geometry.Projective
 import FinScBox.BoxInt
 import FinScBox.Interfaces
 import FinScBox.Box
+import FinScBox.HereditaryMSet
 import FinScBox.QuadraticExchange
 import FinScSpace.Geometry.Affine
 
@@ -182,37 +183,6 @@ prfTripleSpreadBlueAndRedUniversal = Refl
 -- 3. UNIFIED METRIC-PARAMETERIZED `Rotor` (`SO(3; Q)` & `SO(1, 2; Q)` DIHEDRONS)
 --------------------------------------------------------------------------------
 
-||| Unified 4-component rotor `(x, v)` in `P^3(Q)` over `Box BoxInt (Fin 4)`:
-||| - under `blueMetric` (`diag(+1, +1, +1)`): rational Quaternions / `SO(3; Q)` spatial rotations
-||| - under `redMetric`  (`diag(+1, -1, -1)`): Wildberger Dihedrons / `SO(1, 2; Q)` Lorentz frames
-public export
-mkRotor : BoxInt -> Box BoxInt (Fin 3) -> Box BoxInt (Fin 4)
-mkRotor x v = setBox FZ x (mapBox FS v)
-
-public export
-rotorScalar : Box BoxInt (Fin 4) -> BoxInt
-rotorScalar = lookupBox FZ
-
-public export
-rotorBivector : Box BoxInt (Fin 4) -> Box BoxInt (Fin 3)
-rotorBivector = foldBox (\i, w, acc => case i of FZ => acc; FS j => setBox j w acc) BoxLeaf
-
-||| Sterling recognition predicate: canonical `Box BoxInt (Fin 4)` and non-zero projective point `(0, 0, 0, 0)`.
-public export
-isValidRotor : Box BoxInt (Fin 4) -> Bool
-isValidRotor r = isCanonicalBox r && r /= BoxLeaf
-
-||| Projective `P^3(Q)` ray equivalence `(x1 : v1) == (x2 : v2)` via outer-product symmetry.
-public export
-sameProjectiveRotor : Box BoxInt (Fin 4) -> Box BoxInt (Fin 4) -> Bool
-sameProjectiveRotor r1 r2 =
-  isValidRotor r1 && isValidRotor r2 &&
-  isSymMaxel (MkMaxel {form = GeneralForm} (r1 >< r2))
-
-public export
-idRotor : Box BoxInt (Fin 4)
-idRotor = singletonBox FZ 1
-
 ||| Half-stored antisymmetric cross-product `Maxel` `[v]_x` over `Fin 3`.
 public export
 skewMaxel3 : Box BoxInt (Fin 3) -> Maxel BoxInt (Fin 3) (Fin 3) AntisymForm
@@ -229,43 +199,22 @@ meanReflectionScaled3 =
   fromListMaxel [(FZ, FS FZ, 2), (FZ, FS (FS FZ), 2), (FS FZ, FS (FS FZ), 2)] <+>
   diagEmbedMaxel (vec3Box (-1) (-1) (-1))
 
-||| Metric norm `N_g(x, v) = x^2 + Q_g(v)`.
-public export
-rotorNorm : Maxel BoxInt (Fin 3) (Fin 3) SymForm -> Box BoxInt (Fin 4) -> BoxInt
-rotorNorm g r =
-  let x = rotorScalar r
-  in x * x + metricQuadrance g (rotorBivector r)
-
 public export
 skewMaxelG : Maxel BoxInt (Fin 3) (Fin 3) SymForm -> Box BoxInt (Fin 3) -> Maxel BoxInt (Fin 3) (Fin 3) GeneralForm
 skewMaxelG g v = composeMaxel (toGeneralMaxel g) (toGeneralMaxel (skewMaxel3 v))
 
-||| Metric-parameterized rotor composition `r2 * r1` (Quaternion product under `blueMetric`; Dihedron product under `redMetric`).
+||| Scaled `3x3` orthogonal/Lorentz action `Maxel` from `(x, v)` preserving `Q_g` up to `(x^2 + Q_g(v))^2`.
 public export
-composeRotor : Maxel BoxInt (Fin 3) (Fin 3) SymForm -> Box BoxInt (Fin 4) -> Box BoxInt (Fin 4) -> Box BoxInt (Fin 4)
-composeRotor g r2 r1 =
-  let x2   = rotorScalar r2
-      v2   = rotorBivector r2
-      x1   = rotorScalar r1
-      v1   = rotorBivector r1
-      xOut = (x2 * x1) - metricDot g v2 v1
-      vOut = scaleM x1 v2 <+> scaleM x2 v1 <+> actMaxelR (skewMaxelG g v2) v1
-  in mkRotor xOut vOut
-
-||| Scaled `3x3` orthogonal/Lorentz action `Maxel` preserving `Q_g` up to `(rotorNorm g r)^2`.
-public export
-rotorActionMaxel : Maxel BoxInt (Fin 3) (Fin 3) SymForm -> Box BoxInt (Fin 4) -> Maxel BoxInt (Fin 3) (Fin 3) GeneralForm
-rotorActionMaxel g r =
-  let x    = rotorScalar r
-      v    = rotorBivector r
-      gv   = actMaxelR g v
+frameActionMaxel3 : Maxel BoxInt (Fin 3) (Fin 3) SymForm -> BoxInt -> Box BoxInt (Fin 3) -> Maxel BoxInt (Fin 3) (Fin 3) GeneralForm
+frameActionMaxel3 g x v =
+  let gv   = actMaxelR g v
       base = (x * x) - (v <.> gv)
       id3  = toGeneralMaxel (diagEmbedMaxel (vec3Box base base base))
       symP = MkMaxel (scaleM (MkBoxInt 2) (v >< gv))
       skwP = scaleM (MkBoxInt 2 * x) (skewMaxelG g v)
   in id3 <+> symP <+> skwP
 
-||| Five-way causal classification of a `redMetric` `(2+1)D` Lorentz `Rotor`.
+||| Five-way causal classification of a `2x2` `Maxel` frame.
 public export
 data CausalLorentzType
   = EllipticSpatialRotation
@@ -291,64 +240,70 @@ Show CausalLorentzType where
   show InvolutionHalfTurn      = "InvolutionHalfTurn"
   show SingularNullRotor       = "SingularNullRotor"
 
-public export
-classifyRedRotor : Box BoxInt (Fin 4) -> CausalLorentzType
-classifyRedRotor r =
-  let n  = rotorNorm redMetric r
-      qv = metricQuadrance redMetric (rotorBivector r)
-  in if boxIsZero n then SingularNullRotor
-     else if boxIsZero (rotorScalar r) then InvolutionHalfTurn
-     else if qv > 0 then EllipticSpatialRotation
-     else if qv < 0 then HyperbolicLorentzBoost
-     else ParabolicNullRotation
-
-public export
-spatialRotationRotor : (x, t : BoxInt) -> Box BoxInt (Fin 4)
-spatialRotationRotor x t = mkRotor x (vec3Box t 0 0)
-
-public export
-boostRotorAxis1 : (x, u : BoxInt) -> Box BoxInt (Fin 4)
-boostRotorAxis1 x u = mkRotor x (vec3Box 0 0 (negate u))
-
-public export
-boostRotorAxis2 : (x, u : BoxInt) -> Box BoxInt (Fin 4)
-boostRotorAxis2 x u = mkRotor x (vec3Box 0 u 0)
-
-||| Converts a Pythagorean `QuadraticTriple (a, b, r)` (`a^2 + b^2 = r^2`) into a rational boost `beta = a / r`.
-public export
-boostFromQuadraticTriple : QuadraticTriple -> Box BoxInt (Fin 4)
-boostFromQuadraticTriple (MkQuadraticTriple a b r) = boostRotorAxis1 (r + b) a
-
-public export
-parabolicNullRotor : (x, s : BoxInt) -> Box BoxInt (Fin 4)
-parabolicNullRotor x s = mkRotor x (vec3Box s 0 s)
-
 --------------------------------------------------------------------------------
 -- 4. 2x2 DIHEDRON `Maxel`, `D (x) D` QUATERNION `AntisymForm`, & `QTT 0` PROOFS
 --------------------------------------------------------------------------------
 
-||| Canonical bijection from a `Box BoxInt (Fin 4)` `(x, (t, r, s))` to `2x2` split-quaternion `Maxel` `[[x+s, r-t], [r+t, x-s]]`.
-public export
-rotorToDihedronMaxel2 : Box BoxInt (Fin 4) -> Maxel BoxInt (Fin 2) (Fin 2) GeneralForm
-rotorToDihedronMaxel2 rot =
-  let x = rotorScalar rot
-      v = rotorBivector rot
-      t = lookupBox FZ v
-      r = lookupBox (FS FZ) v
-      s = lookupBox (FS (FS FZ)) v
-  in fromListMaxel [(FZ, FZ, x + s), (FZ, FS FZ, r - t), (FS FZ, FZ, r + t), (FS FZ, FS FZ, x - s)]
-
-||| Parabolic nilpotent generator `epsilon = j - i` (`epsilon^2 == emptyMaxel`).
-public export
-epsilonDihedronMaxel2 : Maxel BoxInt (Fin 2) (Fin 2) GeneralForm
-epsilonDihedronMaxel2 = rotorToDihedronMaxel2 (mkRotor 0 (vec3Box (-1) 1 0))
-
 public export
 unitMatI2, unitMatJ, unitMatR, unitMatS : Maxel BoxInt (Fin 2) (Fin 2) GeneralForm
-unitMatI2 = rotorToDihedronMaxel2 idRotor
-unitMatJ  = rotorToDihedronMaxel2 (mkRotor 0 (vec3Box 1 0 0))
-unitMatR  = rotorToDihedronMaxel2 (mkRotor 0 (vec3Box 0 1 0))
-unitMatS  = rotorToDihedronMaxel2 (mkRotor 0 (vec3Box 0 0 1))
+unitMatI2 = toGeneralMaxel (blueMetric {n = 2})
+unitMatJ  = fromListMaxel [(FZ, FS FZ, -1), (FS FZ, FZ, 1)]
+unitMatR  = toGeneralMaxel greenMetric2
+unitMatS  = toGeneralMaxel (redMetric {n = 2})
+
+||| `2x2` Dihedron `Maxel` `x * I2 + t * J + r * R + s * S = [[x+s, r-t], [r+t, x-s]]`.
+public export
+dihedron2 : (x, t, r, s : BoxInt) -> Maxel BoxInt (Fin 2) (Fin 2) GeneralForm
+dihedron2 x t r s =
+  scaleM x unitMatI2 <+> scaleM t unitMatJ <+> scaleM r unitMatR <+> scaleM s unitMatS
+
+||| Parabolic nilpotent generator `epsilon = R - J` (`epsilon^2 == emptyMaxel`).
+public export
+epsilonDihedronMaxel2 : Maxel BoxInt (Fin 2) (Fin 2) GeneralForm
+epsilonDihedronMaxel2 = subM unitMatR unitMatJ
+
+||| Exact `2x2` adjugate `[[d, -b], [-c, a]]` (`D * adjugateMaxel2 D == detMaxel2 D * I2`).
+public export
+adjugateMaxel2 : Maxel BoxInt (Fin 2) (Fin 2) GeneralForm -> Maxel BoxInt (Fin 2) (Fin 2) GeneralForm
+adjugateMaxel2 m =
+  fromListMaxel
+    [ (FZ, FZ, lookupMaxel (FS FZ) (FS FZ) m)
+    , (FZ, FS FZ, negate (lookupMaxel FZ (FS FZ) m))
+    , (FS FZ, FZ, negate (lookupMaxel (FS FZ) FZ m))
+    , (FS FZ, FS FZ, lookupMaxel FZ FZ m)
+    ]
+
+||| Five-way causal classification of a `2x2` Dihedron `Maxel` via `detMaxel2` and `traceMaxel`.
+public export
+classifyDihedron2 : Maxel BoxInt (Fin 2) (Fin 2) GeneralForm -> CausalLorentzType
+classifyDihedron2 d =
+  let det = detMaxel2 d
+      tr  = traceMaxel d
+  in if boxIsZero det then SingularNullRotor
+     else if boxIsZero tr then InvolutionHalfTurn
+     else if 4 * det > tr * tr then EllipticSpatialRotation
+     else if 4 * det < tr * tr then HyperbolicLorentzBoost
+     else ParabolicNullRotation
+
+||| Light-cone coordinate box `{ { [] : t + x } : 1, { [] : t - x } : 1 }` in `PureMultiset`.
+public export
+lightConeBoxHMSet : (t, x : BoxInt) -> PureMultiset
+lightConeBoxHMSet t x =
+  wrapBox (scalarKeyHMSet (t + x)) <+> wrapBox (scalarKeyHMSet (t - x))
+
+||| Scale-free projective signed trace invariant `sgn(tr) * tr^2 / (dim * tr(W * adj(W)))`
+||| of any `dim`-dimensional `Maxel BoxInt a a GeneralForm` Wilson loop.
+public export
+wilsonSignedTraceMaxelProp :
+  Ord a =>
+  (dim : BoxInt) ->
+  (adj : Maxel BoxInt a a GeneralForm -> Maxel BoxInt a a GeneralForm) ->
+  Maxel BoxInt a a GeneralForm ->
+  Proportion
+wilsonSignedTraceMaxelProp dim adj w =
+  let tr  = traceMaxel w
+      nrm = traceMaxel (composeMaxel w (adj w))
+  in MkProportion (tr * abs tr) (dim * nrm)
 
 ||| Quaternion units `{i, j, k}` embedded inside coupled Dihedron pair `D (x) D` as half-stored `AntisymForm` `Maxel`s.
 public export
@@ -359,11 +314,11 @@ quatUnitK = toAntisymMaxel (kroneckerMaxel unitMatJ unitMatR)
 
 public export
 0 prfBlueRotorQuadranceAndReflection :
-  (let r1 = mkRotor 1 (vec3Box 1 0 0)
-       m1 = rotorActionMaxel blueMetric r1
+  (let v1 = vec3Box 1 0 0
+       m1 = frameActionMaxel3 blueMetric 1 v1
        v0 = vec3Box 3 (-2) 5
        w0 = actMaxelR m1 v0
-       n1 = rotorNorm blueMetric r1
+       n1 = 1 + metricQuadrance blueMetric v1
    in (metricQuadrance blueMetric w0 == n1 * n1 * metricQuadrance blueMetric v0) &&
       isSymMaxel FinScSpace.Geometry.Projective.meanReflectionScaled3 &&
       (actMaxelR (toGeneralMaxel FinScSpace.Geometry.Projective.meanReflectionScaled3)
@@ -373,8 +328,7 @@ prfBlueRotorQuadranceAndReflection = Refl
 
 public export
 0 prfRedBoostFromPythTriple :
-  (let b345 = boostFromQuadraticTriple (MkQuadraticTriple 3 4 5)
-       mB   = rotorActionMaxel redMetric b345
+  (let mB   = frameActionMaxel3 redMetric 9 (vec3Box 0 0 (-3))
        wB   = actMaxelR mB (vec3Box 1 0 0)
    in (wB == vec3Box 90 54 0) &&
       (MkProportion (lookupBox (FS FZ) wB) (lookupBox FZ wB) == MkProportion 3 5)) = True
@@ -382,14 +336,10 @@ prfRedBoostFromPythTriple = Refl
 
 public export
 0 prfDihedronMaxel2IsoAndNilpotent :
-  (let r1  = boostRotorAxis2 2 1
-       r2  = boostRotorAxis1 3 1
-       r12 = composeRotor redMetric r2 r1
-       d1  = rotorToDihedronMaxel2 r1
-       d2  = rotorToDihedronMaxel2 r2
-       d12 = rotorToDihedronMaxel2 r12
-   in (composeMaxel d2 d1 == d12) &&
-      (detMaxel2 d1 == rotorNorm redMetric r1) &&
+  (let d1  = dihedron2 2 0 1 0
+       d2  = dihedron2 3 0 0 (-1)
+       d12 = composeMaxel d2 d1
+   in (detMaxel2 d1 == 3) &&
       (detMaxel2 d12 == detMaxel2 d1 * detMaxel2 d2) &&
       (composeMaxel FinScSpace.Geometry.Projective.epsilonDihedronMaxel2
                     FinScSpace.Geometry.Projective.epsilonDihedronMaxel2 == emptyMaxel)) = True
@@ -397,10 +347,12 @@ prfDihedronMaxel2IsoAndNilpotent = Refl
 
 public export
 0 prfWignerThomasPrecession :
-  (let p12 = composeRotor redMetric (boostRotorAxis1 3 1) (boostRotorAxis2 2 1)
-       p21 = composeRotor redMetric (boostRotorAxis2 2 1) (boostRotorAxis1 3 1)
-       t12 = lookupBox (the (Fin 3) FZ) (rotorBivector p12)
-       t21 = lookupBox (the (Fin 3) FZ) (rotorBivector p21)
+  (let d1  = dihedron2 3 0 0 (-1)
+       d2  = dihedron2 2 0 1 0
+       p12 = composeMaxel d1 d2
+       p21 = composeMaxel d2 d1
+       t12 = lookupMaxel (FS FZ) FZ p12 - lookupMaxel FZ (FS FZ) p12
+       t21 = lookupMaxel (FS FZ) FZ p21 - lookupMaxel FZ (FS FZ) p21
    in (t12 /= 0) && (t12 == negate t21)) = True
 prfWignerThomasPrecession = Refl
 
