@@ -52,9 +52,7 @@ unpackThrottleKey entry = do
 public export
 mkLocalizedKey : (pos, payload : Configuration) -> Configuration
 mkLocalizedKey pos payload =
-  let kPos = wrapBox pos
-      kPay = singletonHMSet payload (MkBoxInt (-2))
-  in MkHMSet $ setBox kPay (MkBoxInt 2) (singletonBox kPos (MkBoxInt 1))
+  wrapBox (wrapBox pos) <+> scaleM 2 (wrapBox (singletonHMSet payload (MkBoxInt (-2))))
 
 ||| Decoder for pure localized sub-configuration keys `mkLocalizedKey` in O(1) outer dispatch.
 public export
@@ -79,8 +77,9 @@ lookupLocalizedAt targetPos (MkHMSet b) =
 
 public export
 addBalancedUnitDipole : (posK, negK : Configuration) -> Box BoxInt Configuration -> Box BoxInt Configuration
-addBalancedUnitDipole posK negK =
-  addAtKeyBox negK (MkBoxInt (-1)) . addAtKeyBox posK (MkBoxInt 1)
+addBalancedUnitDipole posK negK acc =
+  let MkHMSet d = wrapBox posK - wrapBox negK
+  in acc <+> d
 
 public export
 hasBalancedPartner : (oppK : Configuration) -> (mult : BoxInt) -> Box BoxInt Configuration -> Bool
@@ -88,25 +87,15 @@ hasBalancedPartner oppK mult rootBox =
   let expOpp = negWeight mult
   in not (boxIsZero expOpp) && lookupBox oppK rootBox == expOpp
 
-||| Packs diagonal sites (`a == b -> a`) and off-diagonal edges (`mkEdgeKey a b : +w`, plus `mkEdgeKey b a : -w` when `antisymEdges`).
+||| Packs diagonal sites (`a == b -> a`) and stored off-diagonal edges (`mkEdgeKey a b`) via `partitionDiagOffMaxel`.
 public export
-packMaxelToBox :
+packMaxelEntries :
   {form : MaxelForm PureMultiset PureMultiset} ->
-  (antisymEdges : Bool) ->
-  Box BoxInt Configuration ->
   Maxel BoxInt PureMultiset PureMultiset form ->
   Box BoxInt Configuration
-packMaxelToBox antisymEdges initBox m =
-  initBox <+>
-  foldMapMaxel
-    (\posA, posB, w =>
-       if posA == posB
-         then singletonBox posA w
-         else let b1 = singletonBox (mkEdgeKey posA posB) w
-              in if antisymEdges
-                   then b1 <+> singletonBox (mkEdgeKey posB posA) (negWeight w)
-                   else b1)
-    m
+packMaxelEntries m =
+  let (diagM, offM) = partitionDiagOffMaxel m
+  in diagBox diagM <+> mapBox (uncurry mkEdgeKey) offM.rawMaxelBox
 
 ||| Packs active polarity sites (`a == b -> a`) and balanced directed-edge pairs (`mkEdgeKey a b : +w`, `mkEdgeKey b a : -w`).
 public export
@@ -114,11 +103,11 @@ packPolarityBox :
   Box BoxInt Configuration ->
   Maxel BoxInt PureMultiset PureMultiset DiagAntisymForm ->
   Box BoxInt Configuration
-packPolarityBox = packMaxelToBox True
+packPolarityBox initBox pol = initBox <+> packMaxelEntries (toGeneralMaxel pol)
 
 public export
 packSymMaxelToHMSet : Maxel BoxInt PureMultiset PureMultiset SymForm -> Configuration
-packSymMaxelToHMSet symM = MkHMSet (packMaxelToBox False BoxLeaf symM)
+packSymMaxelToHMSet = MkHMSet . packMaxelEntries
 
 public export
 unpackHMSetToSymMaxel : Configuration -> Maxel BoxInt PureMultiset PureMultiset SymForm
@@ -274,9 +263,8 @@ splitHereditaryFromVacuum :
   (1 u        : ClosedBox () Configuration) ->
   App1 e (ClosedBox () Configuration)
 splitHereditaryFromVacuum posA posB payload =
-  let entryA = wrapBox (mkLocalizedKey posA payload)
-      entryB = singletonHMSet (mkLocalizedKey posB payload) (MkBoxInt (-1))
-  in updateClosedWith (\_, root => root <+> entryA <+> entryB)
+  let delta = wrapBox (mkLocalizedKey posA payload) - wrapBox (mkLocalizedKey posB payload)
+  in updateClosedWith (\_, root => root <+> delta)
 
 ||| Superposes an arbitrary balanced zero-sum `EvolutionState PureMultiset` directly into `root : Configuration`.
 export

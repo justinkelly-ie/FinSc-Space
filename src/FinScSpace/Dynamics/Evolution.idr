@@ -193,8 +193,10 @@ stateActiveWork st =
 public export
 seedDipoleSites : Ord k => (pPos, pNeg : k) -> (amp : BoxInt) -> EvolutionState k
 seedDipoleSites pPos pNeg amp =
-  let w = addAtMaxelEdge pNeg pNeg (negate amp) (singletonMaxelEdge pPos pPos amp)
-  in MkEvolutionState w emptyMaxel emptyMaxel
+  MkEvolutionState
+    (subM (singletonMaxelEdge pPos pPos amp) (singletonMaxelEdge pNeg pNeg amp))
+    emptyMaxel
+    emptyMaxel
 
 ||| Seeds an oscillating bound polarity dipole (`+amp` at `posVec`, `-amp` at `negVec`).
 public export
@@ -259,11 +261,7 @@ activeQuadranceSource True  linkCoup pol =
   let (diagQ, fluxSq) = partitionDiagOffMaxel (quadranceOf pol)
       incU2           = scaleDivPruneBox 2 1 (contractRMaxel fluxSq)
       siteSrc         = diagQ <+> diagEmbedMaxel incU2
-      linkSrc         = if linkCoup <= 0
-                          then emptyMaxel
-                          else if linkCoup == 1
-                            then fluxSq
-                            else scaleM linkCoup fluxSq
+      linkSrc         = if linkCoup <= 0 then emptyMaxel else scaleM linkCoup fluxSq
   in siteSrc <+> linkSrc
 
 ||| Causal 1-hop retarded interaction-load step across arbitrary-dimension `unitSt` (`c = 1`, `SymForm`).
@@ -391,27 +389,24 @@ stepDynamicsCore ax outerPasses innerTicks lagDiv loadCutDiv decayNum decayDen l
           unitSt     = activeUnitAxesFromAtoms ax axesBox
           actSrc0    = activeQuadranceSource (lagDiv > 0) linkCoup st.polarityMaxel
           newLoad    = stepCausalLoadMaxel unitSt lagDiv loadCutDiv decayNum decayDen actSrc0 st.loadMaxel
-          runPasses  : Nat -> (Maxel BoxInt k k DiagAntisymForm, Maxel BoxInt k k SymForm, Nat, Nat) ->
+          onePass    : (Maxel BoxInt k k DiagAntisymForm, Maxel BoxInt k k SymForm, Nat, Nat) ->
                        (Maxel BoxInt k k DiagAntisymForm, Maxel BoxInt k k SymForm, Nat, Nat)
-          runPasses Z acc = acc
-          runPasses (S rem) acc =
-            let acc1 = sweepCheckerboard ax axesBox (\(polA, _, _, _) => polA)
-                         (\posA, posB, pA, pB, uOld, (polA, thrA, yA, sA) =>
-                            let rawC  = if lagDiv <= 0 then 0 else linkLoadSum newLoad posA posB
-                                cost  = if rawC < lagDiv then 0 else rawC
-                                bal   = lookupMaxel posA posB thrA
-                                (yCnt, sCnt, newBal) = paceStreamSteps innerTicks paceBudget cost bal
-                                thr1  = if newBal /= bal then setMaxelEdge posA posB newBal thrA else thrA
-                                pol1  = if yCnt == 0
-                                          then polA
-                                          else let qt = if yCnt == innerTicks then fullTriple
-                                                        else if yCnt == 1 then baseTriple
-                                                        else powQuadraticTriple yCnt baseTriple
-                                               in applyLinkExchangeTriple qt posA posB pA pB uOld polA
-                            in (pol1, thr1, yA + yCnt, sA + sCnt))
-                         acc
-            in runPasses rem acc1
-      in case runPasses outerPasses (st.polarityMaxel, st.throttleMaxel, 0, 0) of
+          onePass =
+            sweepCheckerboard ax axesBox (\(polA, _, _, _) => polA)
+              (\posA, posB, pA, pB, uOld, (polA, thrA, yA, sA) =>
+                 let rawC  = if lagDiv <= 0 then 0 else linkLoadSum newLoad posA posB
+                     cost  = if rawC < lagDiv then 0 else rawC
+                     bal   = lookupMaxel posA posB thrA
+                     (yCnt, sCnt, newBal) = paceStreamSteps innerTicks paceBudget cost bal
+                     thr1  = if newBal /= bal then setMaxelEdge posA posB newBal thrA else thrA
+                     pol1  = if yCnt == 0
+                               then polA
+                               else let qt = if yCnt == innerTicks then fullTriple
+                                             else if yCnt == 1 then baseTriple
+                                             else powQuadraticTriple yCnt baseTriple
+                                    in applyLinkExchangeTriple qt posA posB pA pB uOld polA
+                 in (pol1, thr1, yA + yCnt, sA + sCnt))
+      in case iterateN outerPasses onePass (st.polarityMaxel, st.throttleMaxel, 0, 0) of
            (polF, thrF, yF, sF) => (MkEvolutionState polF newLoad thrF, (yF, sF))
 
 ||| Evaluates one blind evolution step under explicit `DynamicsParams`.
@@ -436,9 +431,7 @@ stepDynamicsStepsWith :
   DynamicsParams ->
   EvolutionState k ->
   EvolutionState k
-stepDynamicsStepsWith _  Z       _ st = st
-stepDynamicsStepsWith ax (S rem) p st =
-  stepDynamicsStepsWith ax rem p (fst (stepDynamicsWith ax p st))
+stepDynamicsStepsWith ax steps p = iterateN steps (fst . stepDynamicsWith ax p)
 
 ||| Single streaming step over `EvolutionState k` charging `GohBound` only on `StreamYield`.
 public export

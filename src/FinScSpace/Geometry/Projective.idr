@@ -93,14 +93,14 @@ propGe : Proportion -> Proportion -> Bool
 propGe p1 p2 = propLe p2 p1
 
 ||| Rational spread between vectors `u, v` under any `SymForm` metric `g`:
-||| `s_g(u, v) = det(Gram_g(u, v)) / (Q_g(u) * Q_g(v))`.
+||| `s_g(u, v) = (Q_g(u) Q_g(v) - (<u, v>_g)^2) / (Q_g(u) * Q_g(v))`.
 public export
 spreadBetween : Ord k => Maxel BoxInt k k SymForm -> Box BoxInt k -> Box BoxInt k -> Proportion
 spreadBetween g u v =
-  let gm = gramMaxel2 g u v
-      qU = lookupMaxel FZ FZ gm
-      qV = lookupMaxel (FS FZ) (FS FZ) gm
-  in MkProportion (detMaxel2 gm) (qU * qV)
+  let qU = metricQuadrance g u
+      qV = metricQuadrance g v
+      uv = metricDot g u v
+  in MkProportion (qU * qV - uv * uv) (qU * qV)
 
 ||| Three vertex spreads `(s1, s2, s3)` opposite sides `(v2 - v1, v2, v1)` under metric `g`.
 public export
@@ -113,11 +113,10 @@ triangleSpreads g v1 v2 =
 public export
 crossBetween : Ord k => Maxel BoxInt k k SymForm -> Box BoxInt k -> Box BoxInt k -> Proportion
 crossBetween g u v =
-  let gm  = gramMaxel2 g u v
-      g01 = lookupMaxel FZ (FS FZ) gm
-      qU  = lookupMaxel FZ FZ gm
-      qV  = lookupMaxel (FS FZ) (FS FZ) gm
-  in MkProportion (g01 * g01) (qU * qV)
+  let qU = metricQuadrance g u
+      qV = metricQuadrance g v
+      uv = metricDot g u v
+  in MkProportion (uv * uv) (qU * qV)
 
 ||| Intrinsic spread computed purely from triangle quadrances `(q1, q2, q3)` (coordinate-free).
 public export
@@ -209,7 +208,7 @@ frameActionMaxel3 : Maxel BoxInt (Fin 3) (Fin 3) SymForm -> BoxInt -> Box BoxInt
 frameActionMaxel3 g x v =
   let gv   = actMaxelR g v
       base = (x * x) - (v <.> gv)
-      id3  = toGeneralMaxel (diagEmbedMaxel (vec3Box base base base))
+      id3  = toGeneralMaxel (scaleM base (blueMetric {n = 3}))
       symP = MkMaxel (scaleM (MkBoxInt 2) (v >< gv))
       skwP = scaleM (MkBoxInt 2 * x) (skewMaxelG g v)
   in id3 <+> symP <+> skwP
@@ -247,7 +246,7 @@ Show CausalLorentzType where
 public export
 unitMatI2, unitMatJ, unitMatR, unitMatS : Maxel BoxInt (Fin 2) (Fin 2) GeneralForm
 unitMatI2 = toGeneralMaxel (blueMetric {n = 2})
-unitMatJ  = fromListMaxel [(FZ, FS FZ, -1), (FS FZ, FZ, 1)]
+unitMatJ  = toGeneralMaxel (singletonMaxelEdge {form = AntisymForm} FZ (FS FZ) (-1))
 unitMatR  = toGeneralMaxel greenMetric2
 unitMatS  = toGeneralMaxel (redMetric {n = 2})
 
@@ -262,16 +261,10 @@ public export
 epsilonDihedronMaxel2 : Maxel BoxInt (Fin 2) (Fin 2) GeneralForm
 epsilonDihedronMaxel2 = subM unitMatR unitMatJ
 
-||| Exact `2x2` adjugate `[[d, -b], [-c, a]]` (`D * adjugateMaxel2 D == detMaxel2 D * I2`).
+||| Exact `2x2` adjugate via Cayley-Hamilton `tr(M) * I2 - M` (`D * adjugateMaxel2 D == detMaxel2 D * I2`).
 public export
 adjugateMaxel2 : Maxel BoxInt (Fin 2) (Fin 2) GeneralForm -> Maxel BoxInt (Fin 2) (Fin 2) GeneralForm
-adjugateMaxel2 m =
-  fromListMaxel
-    [ (FZ, FZ, lookupMaxel (FS FZ) (FS FZ) m)
-    , (FZ, FS FZ, negate (lookupMaxel FZ (FS FZ) m))
-    , (FS FZ, FZ, negate (lookupMaxel (FS FZ) FZ m))
-    , (FS FZ, FS FZ, lookupMaxel FZ FZ m)
-    ]
+adjugateMaxel2 m = subM (scaleM (traceMaxel m) unitMatI2) m
 
 ||| Five-way causal classification of a `2x2` Dihedron `Maxel` via `detMaxel2` and `traceMaxel`.
 public export
@@ -335,7 +328,7 @@ public export
 prfRedBoostFromPythTriple = Refl
 
 public export
-0 prfDihedronMaxel2IsoAndNilpotent :
+0 prfDihedronMaxel2DetAndNilpotent :
   (let d1  = dihedron2 2 0 1 0
        d2  = dihedron2 3 0 0 (-1)
        d12 = composeMaxel d2 d1
@@ -343,7 +336,7 @@ public export
       (detMaxel2 d12 == detMaxel2 d1 * detMaxel2 d2) &&
       (composeMaxel FinScSpace.Geometry.Projective.epsilonDihedronMaxel2
                     FinScSpace.Geometry.Projective.epsilonDihedronMaxel2 == emptyMaxel)) = True
-prfDihedronMaxel2IsoAndNilpotent = Refl
+prfDihedronMaxel2DetAndNilpotent = Refl
 
 public export
 0 prfWignerThomasPrecession :

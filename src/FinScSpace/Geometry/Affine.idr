@@ -53,12 +53,11 @@ public export
 projectToSiteMSet : Configuration -> Configuration
 projectToSiteMSet (MkHMSet b) = MkHMSet (filterBox isAxisAtom b)
 
-||| Pure directed-edge key `{ wrapBox posA : +1, wrapBox posB : -1 }` inside `PureMultiset`.
+||| Pure directed-edge key `{ wrapBox posA : +1, wrapBox posB : -1 }` inside `PureMultiset`
+||| (annihilating to `[]` via `[] = +[] - []` when `posA == posB`).
 public export
 mkEdgeKey : (posA, posB : PureMultiset) -> PureMultiset
-mkEdgeKey posA posB =
-  MkHMSet $ setBox (wrapBox posB) (MkBoxInt (-1))
-          $ singletonBox (wrapBox posA) (MkBoxInt 1)
+mkEdgeKey posA posB = wrapBox (wrapBox posA) - wrapBox (wrapBox posB)
 
 ||| Decoder for pure directed-edge keys `mkEdgeKey posA posB` in O(1) outer dispatch.
 public export
@@ -98,7 +97,7 @@ mkCoord ax = ax.fromSiteMSet . mkPureCoord
 
 public export
 siteAxisAtoms : PureMultiset -> Box BoxInt PureMultiset
-siteAxisAtoms (MkHMSet b) = supportBox (filterBox isAxisAtom b)
+siteAxisAtoms m = let MkHMSet b = projectToSiteMSet m in supportBox b
 
 ||| Unions `ax.baseAxes` with all emergent positive axis atoms `{ [] : i }` present in `pol`.
 public export
@@ -192,14 +191,14 @@ quadranceOf pol =
   let (diagSq, offSq) = partitionDiagOffMaxel (pol .*. pol)
   in scaleM 2 diagSq <+> offSq
 
-||| Symmetric bilinear dot product `u^T g v` evaluated over any `SymForm` metric `Maxel`.
+||| Bilinear dot product `u^T g v` evaluated over any `Maxel c k k form`.
 public export
-metricDot : Ord k => Maxel BoxInt k k SymForm -> Box BoxInt k -> Box BoxInt k -> BoxInt
+metricDot : Ord k => MultisetWeight c => {form : MaxelForm k k} -> Maxel c k k form -> Box c k -> Box c k -> c
 metricDot g u v = u <.> actMaxelR g v
 
-||| Metric quadrance `Q_g(v) = v^T g v` over any `SymForm` metric `Maxel`.
+||| Metric quadrance `Q_g(v) = v^T g v` over any `Maxel c k k form`.
 public export
-metricQuadrance : Ord k => Maxel BoxInt k k SymForm -> Box BoxInt k -> BoxInt
+metricQuadrance : Ord k => MultisetWeight c => {form : MaxelForm k k} -> Maxel c k k form -> Box c k -> c
 metricQuadrance g v = metricDot g v v
 
 ||| 2x2 symmetric Gram `Maxel` of vectors `(u, v)` under metric `g`.
@@ -251,17 +250,29 @@ triangleQuadrea : Ord k => Maxel BoxInt k k SymForm -> (v1, v2 : Box BoxInt k) -
 triangleQuadrea g v1 v2 =
   archimedesQuadrea (metricQuadrance g v1) (metricQuadrance g v2) (metricQuadrance g (subM v2 v1))
 
-||| Intrinsic scaled (`2 * G`) 3x3 symmetric vertex Gram `Maxel` from a `SymForm` 4-vertex
-||| edge-quadrance `Maxel BoxInt (Fin 4) (Fin 4) SymForm` (`0` = apex, `1,2,3` = star vertices).
+||| Intrinsic scaled (`2 * G`) `n x n` symmetric vertex Gram `Maxel` from a `SymForm` `(S n)`-vertex
+||| edge-quadrance `Maxel BoxInt (Fin (S n)) (Fin (S n)) SymForm` (`0` = apex, `1..n` = star vertices).
 public export
-gramFromEdgeQuadrances : Maxel BoxInt (Fin 4) (Fin 4) SymForm -> Maxel BoxInt (Fin 3) (Fin 3) SymForm
-gramFromEdgeQuadrances q =
-  let q0 : Fin 3 -> BoxInt
-      q0 i = lookupMaxel FZ (FS i) q
-  in fromListMaxel
-       [ (i, j, if i == j then 2 * q0 i else q0 i + q0 j - lookupMaxel (FS i) (FS j) q)
-       | i <- [FZ, FS FZ, FS (FS FZ)], j <- [FZ, FS FZ, FS (FS FZ)], i <= j
-       ]
+gramFromEdgeQuadrances :
+  {n : Nat} ->
+  Maxel BoxInt (Fin (S n)) (Fin (S n)) SymForm ->
+  Maxel BoxInt (Fin n) (Fin n) SymForm
+gramFromEdgeQuadrances {n} q =
+  let q0 : Box BoxInt (Fin n)
+      q0 = foldMapMaxel
+             (\a, b, w => case (a, b) of
+                            (FZ, FS i) => singletonBox i w
+                            _          => BoxLeaf)
+             q
+      edgeM : Maxel BoxInt (Fin n) (Fin n) SymForm
+      edgeM = foldMapMaxel
+                (\a, b, w => case (a, b) of
+                               (FS i, FS j) => if i == j then emptyMaxel else singletonMaxelEdge i j w
+                               _            => emptyMaxel)
+                q
+      u : Box BoxInt (Fin n)
+      u = tabulateFinBox (\_ => 1)
+  in subM (toSymMaxel (MkMaxel ((q0 >< u) <+> (u >< q0)))) edgeM
 
 ||| Exact 3x3 determinant of a symmetric `Fin 3` `Maxel` (`> 0` spherical, `0` flat, `< 0` saddle).
 public export
