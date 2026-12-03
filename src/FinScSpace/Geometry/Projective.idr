@@ -182,39 +182,35 @@ prfTripleSpreadBlueAndRedUniversal = Refl
 -- 3. UNIFIED METRIC-PARAMETERIZED `Rotor` (`SO(3; Q)` & `SO(1, 2; Q)` DIHEDRONS)
 --------------------------------------------------------------------------------
 
-||| Unified 4-component rotor `(x, v)` in `P^3(Q)` represented directly as `Box BoxInt (Fin 4)`:
+||| Unified 4-component rotor `(x, v)` in `P^3(Q)` over `Box BoxInt (Fin 4)`:
 ||| - under `blueMetric` (`diag(+1, +1, +1)`): rational Quaternions / `SO(3; Q)` spatial rotations
 ||| - under `redMetric`  (`diag(+1, -1, -1)`): Wildberger Dihedrons / `SO(1, 2; Q)` Lorentz frames
 public export
-Rotor : Type
-Rotor = Box BoxInt (Fin 4)
-
-public export
-mkRotor : BoxInt -> Box BoxInt (Fin 3) -> Rotor
+mkRotor : BoxInt -> Box BoxInt (Fin 3) -> Box BoxInt (Fin 4)
 mkRotor x v = setBox FZ x (mapBox FS v)
 
 public export
-rotorScalar : Rotor -> BoxInt
+rotorScalar : Box BoxInt (Fin 4) -> BoxInt
 rotorScalar = lookupBox FZ
 
 public export
-rotorBivector : Rotor -> Box BoxInt (Fin 3)
+rotorBivector : Box BoxInt (Fin 4) -> Box BoxInt (Fin 3)
 rotorBivector = foldBox (\i, w, acc => case i of FZ => acc; FS j => setBox j w acc) BoxLeaf
 
 ||| Sterling recognition predicate: canonical `Box BoxInt (Fin 4)` and non-zero projective point `(0, 0, 0, 0)`.
 public export
-isValidRotor : Rotor -> Bool
+isValidRotor : Box BoxInt (Fin 4) -> Bool
 isValidRotor r = isCanonicalBox r && r /= BoxLeaf
 
 ||| Projective `P^3(Q)` ray equivalence `(x1 : v1) == (x2 : v2)` via outer-product symmetry.
 public export
-sameProjectiveRotor : Rotor -> Rotor -> Bool
+sameProjectiveRotor : Box BoxInt (Fin 4) -> Box BoxInt (Fin 4) -> Bool
 sameProjectiveRotor r1 r2 =
   isValidRotor r1 && isValidRotor r2 &&
   isSymMaxel (MkMaxel {form = GeneralForm} (r1 >< r2))
 
 public export
-idRotor : Rotor
+idRotor : Box BoxInt (Fin 4)
 idRotor = singletonBox FZ 1
 
 ||| Half-stored antisymmetric cross-product `Maxel` `[v]_x` over `Fin 3`.
@@ -235,7 +231,7 @@ meanReflectionScaled3 =
 
 ||| Metric norm `N_g(x, v) = x^2 + Q_g(v)`.
 public export
-rotorNorm : Maxel BoxInt (Fin 3) (Fin 3) SymForm -> Rotor -> BoxInt
+rotorNorm : Maxel BoxInt (Fin 3) (Fin 3) SymForm -> Box BoxInt (Fin 4) -> BoxInt
 rotorNorm g r =
   let x = rotorScalar r
   in x * x + metricQuadrance g (rotorBivector r)
@@ -246,7 +242,7 @@ skewMaxelG g v = composeMaxel (toGeneralMaxel g) (toGeneralMaxel (skewMaxel3 v))
 
 ||| Metric-parameterized rotor composition `r2 * r1` (Quaternion product under `blueMetric`; Dihedron product under `redMetric`).
 public export
-composeRotor : Maxel BoxInt (Fin 3) (Fin 3) SymForm -> Rotor -> Rotor -> Rotor
+composeRotor : Maxel BoxInt (Fin 3) (Fin 3) SymForm -> Box BoxInt (Fin 4) -> Box BoxInt (Fin 4) -> Box BoxInt (Fin 4)
 composeRotor g r2 r1 =
   let x2   = rotorScalar r2
       v2   = rotorBivector r2
@@ -258,7 +254,7 @@ composeRotor g r2 r1 =
 
 ||| Scaled `3x3` orthogonal/Lorentz action `Maxel` preserving `Q_g` up to `(rotorNorm g r)^2`.
 public export
-rotorActionMaxel : Maxel BoxInt (Fin 3) (Fin 3) SymForm -> Rotor -> Maxel BoxInt (Fin 3) (Fin 3) GeneralForm
+rotorActionMaxel : Maxel BoxInt (Fin 3) (Fin 3) SymForm -> Box BoxInt (Fin 4) -> Maxel BoxInt (Fin 3) (Fin 3) GeneralForm
 rotorActionMaxel g r =
   let x    = rotorScalar r
       v    = rotorBivector r
@@ -296,7 +292,7 @@ Show CausalLorentzType where
   show SingularNullRotor       = "SingularNullRotor"
 
 public export
-classifyRedRotor : Rotor -> CausalLorentzType
+classifyRedRotor : Box BoxInt (Fin 4) -> CausalLorentzType
 classifyRedRotor r =
   let n  = rotorNorm redMetric r
       qv = metricQuadrance redMetric (rotorBivector r)
@@ -307,33 +303,33 @@ classifyRedRotor r =
      else ParabolicNullRotation
 
 public export
-spatialRotationRotor : (x, t : BoxInt) -> Rotor
+spatialRotationRotor : (x, t : BoxInt) -> Box BoxInt (Fin 4)
 spatialRotationRotor x t = mkRotor x (vec3Box t 0 0)
 
 public export
-boostRotorAxis1 : (x, u : BoxInt) -> Rotor
+boostRotorAxis1 : (x, u : BoxInt) -> Box BoxInt (Fin 4)
 boostRotorAxis1 x u = mkRotor x (vec3Box 0 0 (negate u))
 
 public export
-boostRotorAxis2 : (x, u : BoxInt) -> Rotor
+boostRotorAxis2 : (x, u : BoxInt) -> Box BoxInt (Fin 4)
 boostRotorAxis2 x u = mkRotor x (vec3Box 0 u 0)
 
 ||| Converts a Pythagorean `QuadraticTriple (a, b, r)` (`a^2 + b^2 = r^2`) into a rational boost `beta = a / r`.
 public export
-boostFromQuadraticTriple : QuadraticTriple -> Rotor
+boostFromQuadraticTriple : QuadraticTriple -> Box BoxInt (Fin 4)
 boostFromQuadraticTriple (MkQuadraticTriple a b r) = boostRotorAxis1 (r + b) a
 
 public export
-parabolicNullRotor : (x, s : BoxInt) -> Rotor
+parabolicNullRotor : (x, s : BoxInt) -> Box BoxInt (Fin 4)
 parabolicNullRotor x s = mkRotor x (vec3Box s 0 s)
 
 --------------------------------------------------------------------------------
 -- 4. 2x2 DIHEDRON `Maxel`, `D (x) D` QUATERNION `AntisymForm`, & `QTT 0` PROOFS
 --------------------------------------------------------------------------------
 
-||| Canonical bijection from a `Rotor` `(x, (t, r, s))` to `2x2` split-quaternion `Maxel` `[[x+s, r-t], [r+t, x-s]]`.
+||| Canonical bijection from a `Box BoxInt (Fin 4)` `(x, (t, r, s))` to `2x2` split-quaternion `Maxel` `[[x+s, r-t], [r+t, x-s]]`.
 public export
-rotorToDihedronMaxel2 : Rotor -> Maxel BoxInt (Fin 2) (Fin 2) GeneralForm
+rotorToDihedronMaxel2 : Box BoxInt (Fin 4) -> Maxel BoxInt (Fin 2) (Fin 2) GeneralForm
 rotorToDihedronMaxel2 rot =
   let x = rotorScalar rot
       v = rotorBivector rot
