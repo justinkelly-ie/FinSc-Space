@@ -16,18 +16,6 @@ import public FinScSpace.Geometry.Affine
 --------------------------------------------------------------------------------
 
 public export
-canonDecayNum : BoxInt
-canonDecayNum = 7
-
-public export
-canonDecayDen : BoxInt
-canonDecayDen = 32
-
-public export
-canonLoadCutDiv : BoxInt
-canonLoadCutDiv = 16
-
-public export
 data StepMode
   = ModeLinear
   | ModeFactor Nat Nat
@@ -103,9 +91,9 @@ isValidDynamicsParams p =
 public export
 canonDynamicsParams : StepMode -> DynamicsParams
 canonDynamicsParams ModeLinear =
-  MkDynamicsParams ModeLinear 7 0 canonLoadCutDiv canonDecayNum canonDecayDen 0
+  MkDynamicsParams ModeLinear 7 0 16 7 32 0
 canonDynamicsParams mode@(ModeFactor _ _) =
-  MkDynamicsParams mode 7 6000000 canonLoadCutDiv canonDecayNum canonDecayDen 1
+  MkDynamicsParams mode 7 6000000 16 7 32 1
 
 ||| Blind local evolution state over any discrete coordinate basis `k`:
 ||| - `polarityMaxel` : half-stored diagonal site polarity + antisymmetric edge flux (`DiagAntisymForm`)

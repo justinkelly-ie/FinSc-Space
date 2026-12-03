@@ -87,12 +87,3 @@ stepFlatStepsWith :
   App1 e (ClosedBox (AxisBasis k) (EvolutionState k))
 stepFlatStepsWith steps params =
   updateClosedWith (\basis, state => stepDynamicsStepsWith basis steps params state)
-
-||| Blind local evolution step under explicit `DynamicsParams`.
-export
-stepFlatWith :
-  GroupCoord k =>
-  DynamicsParams ->
-  (1 u : ClosedBox (AxisBasis k) (EvolutionState k)) ->
-  App1 e (ClosedBox (AxisBasis k) (EvolutionState k))
-stepFlatWith = stepFlatStepsWith 1

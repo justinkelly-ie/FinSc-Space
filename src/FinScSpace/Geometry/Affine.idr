@@ -24,9 +24,9 @@ axisAtom i = scalarKeyHMSet (cast (S i))
 ||| If `k` is a positive scalar axis atom `{ [] : i }` (`i >= 1`), returns `Just i`.
 public export
 axisAtomIndex : PureMultiset -> Maybe Nat
-axisAtomIndex (MkHMSet (BoxNode _ BoxLeaf (MkHMSet BoxLeaf) w BoxLeaf)) =
+axisAtomIndex m = do
+  w <- extractScalarKeyHMSet m
   if w > 0 then Just (boxToNat w) else Nothing
-axisAtomIndex _ = Nothing
 
 public export
 atomToFin : {n : Nat} -> PureMultiset -> Maybe (Fin n)
@@ -53,19 +53,6 @@ public export
 projectToSiteMSet : Configuration -> Configuration
 projectToSiteMSet (MkHMSet b) = MkHMSet (filterBox isAxisAtom b)
 
-||| Decodes a single-entry wrapped box `{ k : expectedW }` cleanly in O(1).
-public export
-extractSignedWrap : BoxInt -> PureMultiset -> Maybe PureMultiset
-extractSignedWrap expectedW m =
-  case extractHMSetSingleton m of
-    Just (k, w) => if w == expectedW then Just k else Nothing
-    Nothing     => Nothing
-
-||| Decodes `wrapBox k = { k : +1 }` back to `k`.
-public export
-extractWrapBox : PureMultiset -> Maybe PureMultiset
-extractWrapBox = extractSignedWrap (MkBoxInt 1)
-
 ||| Pure directed-edge key `{ wrapBox posA : +1, wrapBox posB : -1 }` inside `PureMultiset`.
 public export
 mkEdgeKey : (posA, posB : PureMultiset) -> PureMultiset
@@ -76,13 +63,8 @@ mkEdgeKey posA posB =
 ||| Decoder for pure directed-edge keys `mkEdgeKey posA posB` in O(1) outer dispatch.
 public export
 unpackEdgeKey : PureMultiset -> Maybe (PureMultiset, PureMultiset)
-unpackEdgeKey (MkHMSet b) = do
-  ((k1, w1), (k2, w2)) <- extractBoxPair b
-  (kSrc, kDst) <- if w1 == MkBoxInt 1 && w2 == MkBoxInt (-1) then Just (k1, k2)
-                  else if w1 == MkBoxInt (-1) && w2 == MkBoxInt 1 then Just (k2, k1)
-                  else Nothing
-  a <- extractWrapBox kSrc
-  d <- extractWrapBox kDst
+unpackEdgeKey m = do
+  (a, d) <- extractSignedPair (MkBoxInt 1) (MkBoxInt (-1)) (MkBoxInt 1) (MkBoxInt 1) m
   if isSiteKey a && isSiteKey d && a /= d then Just (a, d) else Nothing
 
 --------------------------------------------------------------------------------
@@ -232,14 +214,6 @@ detMaxel2 : {form : MaxelForm (Fin 2) (Fin 2)} -> Maxel BoxInt (Fin 2) (Fin 2) f
 detMaxel2 m =
   lookupMaxel FZ FZ m * lookupMaxel (FS FZ) (FS FZ) m -
   lookupMaxel FZ (FS FZ) m * lookupMaxel (FS FZ) FZ m
-
-public export
-tabulateFinBox : {n : Nat} -> (Fin n -> BoxInt) -> Box BoxInt (Fin n)
-tabulateFinBox {n} f = go n id BoxLeaf
-  where
-    go : (k : Nat) -> (Fin k -> Fin n) -> Box BoxInt (Fin n) -> Box BoxInt (Fin n)
-    go Z     _    acc = acc
-    go (S k) lift acc = go k (lift . FS) (setBox (lift FZ) (f (lift FZ)) acc)
 
 ||| Dimension-polymorphic Euclidean (Blue) metric `diag(+1, ..., +1)` over `Fin n`.
 public export

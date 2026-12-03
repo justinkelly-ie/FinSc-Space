@@ -30,13 +30,10 @@ mkLoadKey loadM = wrapBox (wrapBox loadM)
 ||| Decoder for wrapped causal interaction-load keys `mkLoadKey loadM`.
 public export
 unpackLoadKey : Configuration -> Maybe Configuration
-unpackLoadKey entry =
-  if isSiteKey entry
-    then Nothing
-    else do
-      inner <- extractWrapBox entry
-      loadM <- extractWrapBox inner
-      if loadM == emptyHMSet then Nothing else Just loadM
+unpackLoadKey entry = do
+  inner <- extractWrapBox entry
+  loadM <- extractWrapBox inner
+  if loadM == emptyHMSet then Nothing else Just loadM
 
 ||| Pure local pacing-throttle key `wrapBox { thrM : -1 }` inside `Configuration`.
 public export
@@ -46,13 +43,10 @@ mkThrottleKey thrM = wrapBox (singletonHMSet thrM (MkBoxInt (-1)))
 ||| Decoder for wrapped local pacing-throttle keys `mkThrottleKey thrM`.
 public export
 unpackThrottleKey : Configuration -> Maybe Configuration
-unpackThrottleKey entry =
-  if isSiteKey entry
-    then Nothing
-    else do
-      inner <- extractWrapBox entry
-      thrM  <- extractSignedWrap (MkBoxInt (-1)) inner
-      if thrM == emptyHMSet then Nothing else Just thrM
+unpackThrottleKey entry = do
+  inner <- extractWrapBox entry
+  thrM  <- extractSignedWrap (MkBoxInt (-1)) inner
+  if thrM == emptyHMSet then Nothing else Just thrM
 
 ||| Pure localized sub-configuration key `{ wrapBox pos : +1, { payload : -2 } : +2 }` over any `Configuration` site `pos`.
 public export
@@ -65,14 +59,7 @@ mkLocalizedKey pos payload =
 ||| Decoder for pure localized sub-configuration keys `mkLocalizedKey` in O(1) outer dispatch.
 public export
 unpackLocalizedKey : Configuration -> Maybe (Configuration, Configuration)
-unpackLocalizedKey (MkHMSet b) = do
-  ((k1, w1), (k2, w2)) <- extractBoxPair b
-  (kPos, kPay) <- if w1 == MkBoxInt 1 && w2 == MkBoxInt 2 then Just (k1, k2)
-                  else if w1 == MkBoxInt 2 && w2 == MkBoxInt 1 then Just (k2, k1)
-                  else Nothing
-  p   <- extractWrapBox kPos
-  pay <- extractSignedWrap (MkBoxInt (-2)) kPay
-  Just (p, pay)
+unpackLocalizedKey = extractSignedPair (MkBoxInt 1) (MkBoxInt 2) (MkBoxInt 1) (MkBoxInt (-2))
 
 ||| Extracts and superposes localized sub-configuration payloads at native site key `targetPos : Configuration`
 ||| (respecting multiplicity weights `w` so opposing entries obey `[] = +[] - []`).
@@ -243,11 +230,6 @@ stepHereditaryStepsWithRoot minDim steps params root =
   let unp = unpackRootToEvolutionState root
       stF = stepDynamicsStepsWith (pureMSetBasis minDim) steps params unp.stateData
   in packEvolutionStateToRoot unp.keptNonField stF
-
-||| Model B closed sweep dispatcher under explicit `DynamicsParams` and `minDim` base axes.
-public export
-stepHereditaryWithRoot : (minDim : Nat) -> DynamicsParams -> Configuration -> Configuration
-stepHereditaryWithRoot minDim = stepHereditaryStepsWithRoot minDim 1
 
 public export
 checkTagFreePackUnpackRoundTrip : Bool
