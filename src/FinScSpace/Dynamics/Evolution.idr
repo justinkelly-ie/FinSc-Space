@@ -272,7 +272,7 @@ activeQuadranceSource False _        _   = emptyMaxel
 activeQuadranceSource True  linkCoup pol =
   let qM      = quadranceOf pol
       fluxSq  = offDiagMaxel qM
-      incU2   = scaleDivPruneBox 2 1 (contractRMaxel (toGeneralMaxel fluxSq))
+      incU2   = scaleDivPruneBox 2 1 (contractRMaxel fluxSq)
       siteSrc = diagEmbedMaxel (diagBox qM <+> incU2)
       linkSrc = if linkCoup <= 0
                   then emptyMaxel
@@ -347,26 +347,21 @@ public export
 sweepAxisPass :
   GroupCoord k =>
   (stepDir : k) ->
-  (wantOdd : Bool) ->
-  (isOddFn : k -> Bool) ->
   (linksBox : Box BoxInt k) ->
   (getPol : acc -> Maxel BoxInt k k DiagAntisymForm) ->
   (onLink : k -> k -> BoxInt -> BoxInt -> BoxInt -> acc -> acc) ->
   acc ->
   acc
-sweepAxisPass stepDir wantOdd isOddFn linksBox getPol onLink initAcc =
+sweepAxisPass stepDir linksBox getPol onLink initAcc =
   foldBox (\posA, _, acc =>
-             if isOddFn posA /= wantOdd
-               then acc
-               else
-                 let posB = combine posA stepDir
-                     pol  = getPol acc
-                     pA   = lookupMaxel posA posA pol
-                     pB   = lookupMaxel posB posB pol
-                     uOld = lookupMaxel posA posB pol
-                 in if pA == pB && boxIsZero uOld
-                      then acc
-                      else onLink posA posB pA pB uOld acc)
+             let posB = combine posA stepDir
+                 pol  = getPol acc
+                 pA   = lookupMaxel posA posA pol
+                 pB   = lookupMaxel posB posB pol
+                 uOld = lookupMaxel posA posB pol
+             in if pA == pB && boxIsZero uOld
+                  then acc
+                  else onLink posA posB pA pB uOld acc)
           initAcc
           linksBox
 
@@ -382,11 +377,12 @@ sweepCheckerboard :
   acc
 sweepCheckerboard ax axesBox getPol onLink acc0 =
   foldBox (\axKey, _, acc =>
-             let stepDir = ax.axisStep axKey
-                 isOddFn = ax.isOddAxis axKey
-                 links   = collectAxisLinks stepDir (getPol acc)
-                 accE    = sweepAxisPass stepDir False isOddFn links getPol onLink acc
-             in sweepAxisPass stepDir True isOddFn links getPol onLink accE)
+             let stepDir              = ax.axisStep axKey
+                 isOddFn              = ax.isOddAxis axKey
+                 links                = collectAxisLinks stepDir (getPol acc)
+                 (oddLinks, evenLinks) = partitionBox isOddFn links
+                 accE                 = sweepAxisPass stepDir evenLinks getPol onLink acc
+             in sweepAxisPass stepDir oddLinks getPol onLink accE)
           acc0
           axesBox
 
@@ -413,17 +409,6 @@ Show k => Show (PacedPassAcc k) where
     ", thr=" ++ show a.ppThrottle ++
     ", yields=" ++ show a.ppYields ++
     ", skips=" ++ show a.ppSkips ++ ")"
-
-public export
-paceMultiSubTicks : (subTicks : Nat) -> (budget, cost : BoxInt) -> BoxInt -> (Nat, Nat, BoxInt)
-paceMultiSubTicks Z _ _ bal = (0, 0, bal)
-paceMultiSubTicks (S rem) budget cost bal =
-  let (step, bal1)   = paceStreamStep budget cost bal
-      (yR, sR, balF) = paceMultiSubTicks rem budget cost bal1
-  in case step of
-       StreamSkip    => (yR, S sR, balF)
-       StreamDone    => (yR, sR, balF)
-       StreamYield _ => (S yR, sR, balF)
 
 ||| Blind local `StreamSkip`/`StreamYield` evolution stepper parameterized by `(outerPasses, innerTicks)`.
 public export
@@ -455,7 +440,7 @@ stepDynamicsCore ax outerPasses innerTicks lagDiv loadCutDiv decayNum decayDen l
                             let rawC  = if lagDiv <= 0 then 0 else linkLoadSum newLoad posA posB
                                 cost  = if rawC < lagDiv then 0 else rawC
                                 bal   = lookupMaxel posA posB a.ppThrottle
-                                (yCnt, sCnt, newBal) = paceMultiSubTicks innerTicks paceBudget cost bal
+                                (yCnt, sCnt, newBal) = paceStreamSteps innerTicks paceBudget cost bal
                                 thr1  = if newBal /= bal then setMaxelEdge posA posB newBal a.ppThrottle else a.ppThrottle
                                 pol1  = if yCnt == 0
                                           then a.ppPolarity

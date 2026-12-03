@@ -53,27 +53,18 @@ public export
 projectToSiteMSet : Configuration -> Configuration
 projectToSiteMSet (MkHMSet b) = MkHMSet (filterBox isAxisAtom b)
 
-||| Decodes a single-entry wrapped box `{ k : expectedW }` cleanly without allocation.
+||| Decodes a single-entry wrapped box `{ k : expectedW }` cleanly in O(1).
 public export
 extractSignedWrap : BoxInt -> PureMultiset -> Maybe PureMultiset
-extractSignedWrap expectedW (MkHMSet (BoxNode _ BoxLeaf k w BoxLeaf)) =
-  if w == expectedW then Just k else Nothing
-extractSignedWrap _ _ = Nothing
+extractSignedWrap expectedW (MkHMSet b) =
+  case extractBoxSingleton b of
+    Just (k, w) => if w == expectedW then Just k else Nothing
+    Nothing     => Nothing
 
 ||| Decodes `wrapBox k = { k : +1 }` back to `k`.
 public export
 extractWrapBox : PureMultiset -> Maybe PureMultiset
 extractWrapBox = extractSignedWrap (MkBoxInt 1)
-
-||| Extracts the unique key carrying multiplicity `expectedW` in `b`, or `Nothing` if absent/duplicated.
-public export
-extractUniqueSlot : BoxInt -> Box BoxInt PureMultiset -> Maybe PureMultiset
-extractUniqueSlot expectedW b =
-  case foldBox (\k, w, (cnt, res) =>
-                  if w == expectedW then (S cnt, Just k) else (cnt, res))
-               (0, Nothing) b of
-    (1, Just k) => Just k
-    _           => Nothing
 
 ||| Pure directed-edge key `{ wrapBox posA : +1, wrapBox posB : -1 }` inside `PureMultiset`.
 public export
@@ -82,18 +73,17 @@ mkEdgeKey posA posB =
   MkHMSet $ setBox (wrapBox posB) (MkBoxInt (-1))
           $ singletonBox (wrapBox posA) (MkBoxInt 1)
 
-||| Decoder for pure directed-edge keys `mkEdgeKey posA posB`.
+||| Decoder for pure directed-edge keys `mkEdgeKey posA posB` in O(1) outer dispatch.
 public export
 unpackEdgeKey : PureMultiset -> Maybe (PureMultiset, PureMultiset)
-unpackEdgeKey entry@(MkHMSet b) =
-  if isSiteKey entry || treeSizeNonZero b /= 2
-    then Nothing
-    else do
-      kSrc <- extractUniqueSlot (MkBoxInt 1) b
-      kDst <- extractUniqueSlot (MkBoxInt (-1)) b
-      a    <- extractWrapBox kSrc
-      d    <- extractWrapBox kDst
-      if isSiteKey a && isSiteKey d && a /= d then Just (a, d) else Nothing
+unpackEdgeKey (MkHMSet b) = do
+  ((k1, w1), (k2, w2)) <- extractBoxPair b
+  (kSrc, kDst) <- if w1 == MkBoxInt 1 && w2 == MkBoxInt (-1) then Just (k1, k2)
+                  else if w1 == MkBoxInt (-1) && w2 == MkBoxInt 1 then Just (k2, k1)
+                  else Nothing
+  a <- extractWrapBox kSrc
+  d <- extractWrapBox kDst
+  if isSiteKey a && isSiteKey d && a /= d then Just (a, d) else Nothing
 
 --------------------------------------------------------------------------------
 -- 2. SPARSE COORDINATE BASES (`Space n` & `PureMultiset`)
@@ -125,24 +115,22 @@ mkCoord : {n : Nat} -> AxisBasis k -> Space n -> k
 mkCoord ax = ax.fromSiteMSet . mkPureCoord
 
 public export
-collectSiteAxisAtoms : PureMultiset -> Box BoxInt PureMultiset -> Box BoxInt PureMultiset
-collectSiteAxisAtoms (MkHMSet b) acc0 =
-  supportBox (acc0 <+> filterBox isAxisAtom b)
+siteAxisAtoms : PureMultiset -> Box BoxInt PureMultiset
+siteAxisAtoms (MkHMSet b) = supportBox (filterBox isAxisAtom b)
 
 ||| Unions `ax.baseAxes` with all emergent positive axis atoms `{ [] : i }` present in `pol`.
 public export
-activeAxisAtomsOf : AxisBasis k -> Maxel BoxInt k k DiagAntisymForm -> Box BoxInt PureMultiset
+activeAxisAtomsOf : {form : MaxelForm k k} -> AxisBasis k -> Maxel BoxInt k k form -> Box BoxInt PureMultiset
 activeAxisAtomsOf ax pol =
   if not ax.allowEmergentAxes
     then ax.baseAxes
-    else foldStoredMaxel
-           (\a, b, _, acc =>
-              collectSiteAxisAtoms (ax.toSiteMSet b)
-                (collectSiteAxisAtoms (ax.toSiteMSet a) acc))
-           ax.baseAxes pol
+    else supportBox $
+           foldStoredMaxel
+             (\a, b, _, acc => acc <+> siteAxisAtoms (ax.toSiteMSet a) <+> siteAxisAtoms (ax.toSiteMSet b))
+             ax.baseAxes pol
 
 public export
-activeUnitAxesOf : GroupCoord k => AxisBasis k -> Maxel BoxInt k k DiagAntisymForm -> Box BoxInt k
+activeUnitAxesOf : GroupCoord k => {form : MaxelForm k k} -> AxisBasis k -> Maxel BoxInt k k form -> Box BoxInt k
 activeUnitAxesOf ax pol =
   if not ax.allowEmergentAxes
     then ax.unitAxes
@@ -238,14 +226,12 @@ gramMaxel2 g u v =
   setMaxelEdge FZ (FS FZ) (metricDot g u v)
     (diagEmbedMaxel (vec2Box (metricQuadrance g u) (metricQuadrance g v)))
 
-||| Exact 2x2 determinant `g00 * g11 - g01^2` of a symmetric `Fin 2` `Maxel`.
+||| Exact 2x2 determinant `m00 * m11 - m01 * m10` over any `MaxelForm (Fin 2) (Fin 2)`.
 public export
-detSymMaxel2 : Maxel BoxInt (Fin 2) (Fin 2) SymForm -> BoxInt
-detSymMaxel2 m =
-  let g00 = lookupMaxel FZ FZ m
-      g01 = lookupMaxel FZ (FS FZ) m
-      g11 = lookupMaxel (FS FZ) (FS FZ) m
-  in g00 * g11 - g01 * g01
+detMaxel2 : {form : MaxelForm (Fin 2) (Fin 2)} -> Maxel BoxInt (Fin 2) (Fin 2) form -> BoxInt
+detMaxel2 m =
+  lookupMaxel FZ FZ m * lookupMaxel (FS FZ) (FS FZ) m -
+  lookupMaxel FZ (FS FZ) m * lookupMaxel (FS FZ) FZ m
 
 public export
 tabulateFinBox : {n : Nat} -> (Fin n -> BoxInt) -> Box BoxInt (Fin n)

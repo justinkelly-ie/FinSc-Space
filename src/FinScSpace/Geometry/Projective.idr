@@ -63,20 +63,25 @@ subProportion : Proportion -> Proportion -> Proportion
 subProportion p1 (MkProportion n2 d2) = addProportion p1 (MkProportion (negate n2) d2)
 
 public export
+cmpAffineProportion : Proportion -> Proportion -> Maybe Ordering
+cmpAffineProportion p1 p2 =
+  if not (isAffineRatio p1 && isAffineRatio p2)
+    then Nothing
+    else let (n1, d1) = normAffineSign p1
+             (n2, d2) = normAffineSign p2
+         in Just (compare (n1 * d2) (n2 * d1))
+
+public export
 propLt : Proportion -> Proportion -> Bool
-propLt p1 p2 =
-  isAffineRatio p1 && isAffineRatio p2 &&
-  let (n1, d1) = normAffineSign p1
-      (n2, d2) = normAffineSign p2
-  in n1 * d2 < n2 * d1
+propLt p1 p2 = cmpAffineProportion p1 p2 == Just LT
 
 public export
 propLe : Proportion -> Proportion -> Bool
 propLe p1 p2 =
-  isAffineRatio p1 && isAffineRatio p2 &&
-  let (n1, d1) = normAffineSign p1
-      (n2, d2) = normAffineSign p2
-  in n1 * d2 <= n2 * d1
+  case cmpAffineProportion p1 p2 of
+    Just LT => True
+    Just EQ => True
+    _       => False
 
 public export
 propGt : Proportion -> Proportion -> Bool
@@ -94,7 +99,7 @@ spreadBetween g u v =
   let gm = gramMaxel2 g u v
       qU = lookupMaxel FZ FZ gm
       qV = lookupMaxel (FS FZ) (FS FZ) gm
-  in MkProportion (detSymMaxel2 gm) (qU * qV)
+  in MkProportion (detMaxel2 gm) (qU * qV)
 
 ||| Three vertex spreads `(s1, s2, s3)` opposite sides `(v2 - v1, v2, v1)` under metric `g`.
 public export
@@ -201,17 +206,17 @@ public export
 Show Rotor where
   show r = "Rotor(" ++ show r.rotorScalar ++ " : " ++ show r.rotorBivector ++ ")"
 
-||| Projective `P^3(Q)` ray equivalence `(x1 : v1) == (x2 : v2)`.
+||| Homogeneous 4-vector `[x, v0, v1, v2]` in `Box BoxInt (Fin 4)` for projective ray checks.
+public export
+rotorHomogVec : Rotor -> Box BoxInt (Fin 4)
+rotorHomogVec r = setBox FZ r.rotorScalar (mapBox FS r.rotorBivector)
+
+||| Projective `P^3(Q)` ray equivalence `(x1 : v1) == (x2 : v2)` via outer-product symmetry.
 public export
 sameProjectiveRotor : Rotor -> Rotor -> Bool
 sameProjectiveRotor r1 r2 =
   isValidRotor r1 && isValidRotor r2 &&
-  let a0 = r1.rotorScalar;                  b0 = r2.rotorScalar
-      a1 = lookupBox FZ r1.rotorBivector;   b1 = lookupBox FZ r2.rotorBivector
-      a2 = lookupBox (FS FZ) r1.rotorBivector; b2 = lookupBox (FS FZ) r2.rotorBivector
-      a3 = lookupBox (FS (FS FZ)) r1.rotorBivector; b3 = lookupBox (FS (FS FZ)) r2.rotorBivector
-  in (a0 * b1 == a1 * b0) && (a0 * b2 == a2 * b0) && (a0 * b3 == a3 * b0) &&
-     (a1 * b2 == a2 * b1) && (a1 * b3 == a3 * b1) && (a2 * b3 == a3 * b2)
+  isSymMaxel (MkMaxel {form = GeneralForm} (rotorHomogVec r1 >< rotorHomogVec r2))
 
 public export
 idRotor : Rotor
@@ -330,13 +335,7 @@ parabolicNullRotor x s = MkRotor x (vec3Box s 0 s)
 -- 4. 2x2 DIHEDRON `Maxel`, `D (x) D` QUATERNION `AntisymForm`, & `QTT 0` PROOFS
 --------------------------------------------------------------------------------
 
-public export
-detMaxel2 : Maxel BoxInt (Fin 2) (Fin 2) GeneralForm -> BoxInt
-detMaxel2 m =
-  lookupMaxel FZ FZ m * lookupMaxel (FS FZ) (FS FZ) m -
-  lookupMaxel FZ (FS FZ) m * lookupMaxel (FS FZ) FZ m
-
-||| Canonical isomorphism from a `Rotor` `(x, (t, r, s))` to `2x2` split-quaternion `Maxel` `[[x+s, r-t], [r+t, x-s]]`.
+||| Canonical bijection from a `Rotor` `(x, (t, r, s))` to `2x2` split-quaternion `Maxel` `[[x+s, r-t], [r+t, x-s]]`.
 public export
 rotorToDihedronMaxel2 : Rotor -> Maxel BoxInt (Fin 2) (Fin 2) GeneralForm
 rotorToDihedronMaxel2 (MkRotor x v) =
@@ -353,24 +352,6 @@ public export
 epsilonDihedronMaxel2 : Maxel BoxInt (Fin 2) (Fin 2) GeneralForm
 epsilonDihedronMaxel2 = rotorToDihedronMaxel2 (MkRotor 0 (vec3Box (-1) 1 0))
 
-||| Kronecker product of two `2x2` `GeneralForm` `Maxel`s over `(Fin 2, Fin 2)`.
-public export
-kroneckerMaxel2 :
-  Maxel BoxInt (Fin 2) (Fin 2) GeneralForm ->
-  Maxel BoxInt (Fin 2) (Fin 2) GeneralForm ->
-  Maxel BoxInt (Fin 2, Fin 2) (Fin 2, Fin 2) GeneralForm
-kroneckerMaxel2 (MkMaxel m1) (MkMaxel m2) =
-  MkMaxel $ foldBox (\(i1, j1), w1, acc1 =>
-                      foldBox (\(i2, j2), w2, acc2 =>
-                                addAtKeyBox ((i1, i2), (j1, j2)) (w1 * w2) acc2)
-                              acc1 m2)
-                    BoxLeaf m1
-
-||| Extracts the strict upper triangle (`x < y`) of a `GeneralForm` `Maxel` as canonical `AntisymForm`.
-public export
-toAntisymMaxel : Ord k => Maxel BoxInt k k GeneralForm -> Maxel BoxInt k k AntisymForm
-toAntisymMaxel = foldStoredMaxel (\x, y, w, acc => if x < y then addAtMaxelEdge x y w acc else acc) emptyMaxel
-
 unitMatI2, unitMatJ, unitMatR, unitMatS : Maxel BoxInt (Fin 2) (Fin 2) GeneralForm
 unitMatI2 = rotorToDihedronMaxel2 idRotor
 unitMatJ  = rotorToDihedronMaxel2 (MkRotor 0 (vec3Box 1 0 0))
@@ -380,9 +361,9 @@ unitMatS  = rotorToDihedronMaxel2 (MkRotor 0 (vec3Box 0 0 1))
 ||| Quaternion units `{i, j, k}` embedded inside coupled Dihedron pair `D (x) D` as half-stored `AntisymForm` `Maxel`s.
 public export
 quatUnitI, quatUnitJ, quatUnitK : Maxel BoxInt (Fin 2, Fin 2) (Fin 2, Fin 2) AntisymForm
-quatUnitI = toAntisymMaxel (kroneckerMaxel2 (negM unitMatJ) unitMatS)
-quatUnitJ = toAntisymMaxel (kroneckerMaxel2 unitMatI2 unitMatJ)
-quatUnitK = toAntisymMaxel (kroneckerMaxel2 unitMatJ unitMatR)
+quatUnitI = toAntisymMaxel (kroneckerMaxel (negM unitMatJ) unitMatS)
+quatUnitJ = toAntisymMaxel (kroneckerMaxel unitMatI2 unitMatJ)
+quatUnitK = toAntisymMaxel (kroneckerMaxel unitMatJ unitMatR)
 
 public export
 0 prfBlueRotorQuadranceAndReflection :
@@ -431,16 +412,13 @@ public export
    in (t12 /= 0) && (t12 == negate t21)) = True
 prfWignerThomasPrecession = Refl
 
-vec4MatDiagBox : BoxInt -> Box BoxInt (Fin 2, Fin 2)
-vec4MatDiagBox c =
-  setBox (FZ, FZ) c $ setBox (FZ, FS FZ) c $ setBox (FS FZ, FZ) c $ singletonBox (FS FZ, FS FZ) c
-
 public export
 0 prfQuaternionFromDihedronTensor :
   (let gi   = toGeneralMaxel FinScSpace.Geometry.Projective.quatUnitI
        gj   = toGeneralMaxel FinScSpace.Geometry.Projective.quatUnitJ
        gk   = toGeneralMaxel FinScSpace.Geometry.Projective.quatUnitK
-       negI = toGeneralMaxel (diagEmbedMaxel (vec4MatDiagBox (-1)))
+       negI = scaleM (MkBoxInt (-1)) (kroneckerMaxel FinScSpace.Geometry.Projective.unitMatI2
+                                                      FinScSpace.Geometry.Projective.unitMatI2)
    in isCanonicalMaxel FinScSpace.Geometry.Projective.quatUnitI &&
       (maxelNodeCount FinScSpace.Geometry.Projective.quatUnitI == 2) &&
       (composeMaxel gi gi == negI) &&

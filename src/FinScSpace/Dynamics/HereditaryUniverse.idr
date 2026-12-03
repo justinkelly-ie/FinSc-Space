@@ -8,6 +8,7 @@ import FinScBox.HereditaryMSet
 import FinScBox.Lenses
 import FinScBox.BlackRedZoom
 import FinScSpace.Dynamics.Evolution
+import FinScSpace.Dynamics.ClosedUniverse
 
 %default total
 
@@ -61,30 +62,28 @@ mkLocalizedKey pos payload =
       kPay = singletonHMSet payload (MkBoxInt (-2))
   in MkHMSet $ setBox kPay (MkBoxInt 2) (singletonBox kPos (MkBoxInt 1))
 
-||| Decoder for pure localized sub-configuration keys `mkLocalizedKey`.
+||| Decoder for pure localized sub-configuration keys `mkLocalizedKey` in O(1) outer dispatch.
 public export
 unpackLocalizedKey : Configuration -> Maybe (Configuration, Configuration)
-unpackLocalizedKey entry@(MkHMSet b) =
-  if isSiteKey entry || treeSizeNonZero b /= 2
-    then Nothing
-    else do
-      kPos <- extractUniqueSlot (MkBoxInt 1) b
-      kPay <- extractUniqueSlot (MkBoxInt 2) b
-      p    <- extractWrapBox kPos
-      pay  <- extractSignedWrap (MkBoxInt (-2)) kPay
-      Just (p, pay)
+unpackLocalizedKey (MkHMSet b) = do
+  ((k1, w1), (k2, w2)) <- extractBoxPair b
+  (kPos, kPay) <- if w1 == MkBoxInt 1 && w2 == MkBoxInt 2 then Just (k1, k2)
+                  else if w1 == MkBoxInt 2 && w2 == MkBoxInt 1 then Just (k2, k1)
+                  else Nothing
+  p   <- extractWrapBox kPos
+  pay <- extractSignedWrap (MkBoxInt (-2)) kPay
+  Just (p, pay)
 
-||| Extracts a localized sub-configuration payload at native site key `targetPos : Configuration`
-||| (supporting negative coordinates and arbitrary dimensions with zero tuple conversion).
+||| Extracts and superposes localized sub-configuration payloads at native site key `targetPos : Configuration`
+||| (respecting multiplicity weights `w` so opposing entries obey `[] = +[] - []`).
 public export
 lookupLocalizedAt : (targetPos : Configuration) -> Configuration -> Configuration
 lookupLocalizedAt targetPos (MkHMSet b) =
-  fromMaybe emptyHMSet $
-    findBox (\entry, _ =>
-               case unpackLocalizedKey entry of
-                 Just (posM, pay) => if posM == targetPos then Just pay else Nothing
-                 Nothing          => Nothing)
-            b
+  foldBox (\entry, w, acc =>
+             case unpackLocalizedKey entry of
+               Just (posM, pay) => if posM == targetPos then acc <+> scaleM w pay else acc
+               Nothing          => acc)
+          emptyHMSet b
 
 --------------------------------------------------------------------------------
 -- 2. ZERO-TAG ZERO-COPY HEREDITARY ROOT CODEC (`EvolutionState <-> Configuration`)
@@ -101,30 +100,35 @@ hasBalancedPartner oppK mult rootBox =
   let expOpp = negWeight mult
   in not (boxIsZero expOpp) && lookupBox oppK rootBox == expOpp
 
+||| Packs diagonal sites (`a == b -> a`) and off-diagonal edges (`mkEdgeKey a b : +w`, plus `mkEdgeKey b a : -w` when `antisymEdges`).
+public export
+packMaxelToBox :
+  {form : MaxelForm PureMultiset PureMultiset} ->
+  (antisymEdges : Bool) ->
+  Box BoxInt Configuration ->
+  Maxel BoxInt PureMultiset PureMultiset form ->
+  Box BoxInt Configuration
+packMaxelToBox antisymEdges =
+  foldStoredMaxel
+    (\posA, posB, w, acc =>
+       if posA == posB
+         then addAtKeyBox posA w acc
+         else let b1 = addAtKeyBox (mkEdgeKey posA posB) w acc
+              in if antisymEdges
+                   then addAtKeyBox (mkEdgeKey posB posA) (negWeight w) b1
+                   else b1)
+
 ||| Packs active polarity sites (`a == b -> a`) and balanced directed-edge pairs (`mkEdgeKey a b : +w`, `mkEdgeKey b a : -w`).
 public export
 packPolarityBox :
   Box BoxInt Configuration ->
   Maxel BoxInt PureMultiset PureMultiset DiagAntisymForm ->
   Box BoxInt Configuration
-packPolarityBox base pol =
-  foldStoredMaxel
-    (\posA, posB, w, acc =>
-       if posA == posB
-         then addAtKeyBox posA w acc
-         else addAtKeyBox (mkEdgeKey posB posA) (negWeight w) $
-              addAtKeyBox (mkEdgeKey posA posB) w acc)
-    base pol
+packPolarityBox = packMaxelToBox True
 
 public export
 packSymMaxelToHMSet : Maxel BoxInt PureMultiset PureMultiset SymForm -> Configuration
-packSymMaxelToHMSet symM =
-  MkHMSet $ foldStoredMaxel
-              (\posA, posB, w, acc =>
-                 if posA == posB
-                   then addAtKeyBox posA w acc
-                   else addAtKeyBox (mkEdgeKey posA posB) w acc)
-              BoxLeaf symM
+packSymMaxelToHMSet symM = MkHMSet (packMaxelToBox False BoxLeaf symM)
 
 public export
 unpackHMSetToSymMaxel : Configuration -> Maxel BoxInt PureMultiset PureMultiset SymForm
@@ -268,73 +272,53 @@ checkTagFreePackUnpackRoundTrip =
      (st1.throttleMaxel == st0.throttleMaxel)
 
 --------------------------------------------------------------------------------
--- 3. MODEL B: CLOSED OPAQUE 0D `Configuration` COMPUTE (`App1`, `NoThrow`)
+-- 3. MODEL B: CLOSED OPAQUE 0D `Configuration` COMPUTE (`ClosedBox () Configuration`)
 --------------------------------------------------------------------------------
-
-export
-data HereditaryBlackBox : Type where
-  MkHereditaryBox : (root : Configuration) -> HereditaryBlackBox
 
 ||| Boots Model B cleanly from the 0D vacuum root `[]`.
 export
-bootHereditary0D : App1 e HereditaryBlackBox
-bootHereditary0D = App1.pure1 (MkHereditaryBox emptyHMSet)
+bootHereditary0D : App1 e (ClosedBox () Configuration)
+bootHereditary0D = bootClosedWith () emptyHMSet
 
 ||| Splits a balanced `+1` and `-1` subsystem pair carrying `payload` at native `Configuration` sites `posA` and `posB`.
 export
 splitHereditaryFromVacuum :
   (posA, posB : Configuration) ->
   (payload    : Configuration) ->
-  (1 u        : HereditaryBlackBox) ->
-  App1 e HereditaryBlackBox
-splitHereditaryFromVacuum posA posB payload (MkHereditaryBox root) =
+  (1 u        : ClosedBox () Configuration) ->
+  App1 e (ClosedBox () Configuration)
+splitHereditaryFromVacuum posA posB payload =
   let entryA = wrapBox (mkLocalizedKey posA payload)
       entryB = singletonHMSet (mkLocalizedKey posB payload) (MkBoxInt (-1))
-  in App1.pure1 (MkHereditaryBox (root <+> entryA <+> entryB))
+  in updateClosedWith (\_, root => root <+> entryA <+> entryB)
 
 ||| Superposes an arbitrary balanced zero-sum `EvolutionState PureMultiset` directly into `root : Configuration`.
 export
 injectHereditaryState :
   EvolutionState PureMultiset ->
-  (1 u : HereditaryBlackBox) ->
-  App1 e HereditaryBlackBox
-injectHereditaryState delta (MkHereditaryBox root) =
-  App1.pure1 (MkHereditaryBox (root <+> packEvolutionStateToRoot BoxLeaf delta))
+  (1 u : ClosedBox () Configuration) ->
+  App1 e (ClosedBox () Configuration)
+injectHereditaryState delta =
+  updateClosedWith (\_, root => root <+> packEvolutionStateToRoot BoxLeaf delta)
 
 ||| Evaluates `steps` blind local evolution sweeps directly inside `root : Configuration`.
 export
 stepHereditaryStepsWith :
   (minDim, steps : Nat) ->
   DynamicsParams ->
-  (1 u : HereditaryBlackBox) ->
-  App1 e HereditaryBlackBox
-stepHereditaryStepsWith minDim steps params (MkHereditaryBox root) =
-  App1.pure1 (MkHereditaryBox (stepHereditaryStepsWithRoot minDim steps params root))
+  (1 u : ClosedBox () Configuration) ->
+  App1 e (ClosedBox () Configuration)
+stepHereditaryStepsWith minDim steps params =
+  updateClosedWith (\_, root => stepHereditaryStepsWithRoot minDim steps params root)
 
 ||| Blind local evolution step directly inside `root : Configuration` under explicit `DynamicsParams` and `minDim`.
 export
 stepHereditaryWith :
   (minDim : Nat) ->
   DynamicsParams ->
-  (1 u : HereditaryBlackBox) ->
-  App1 e HereditaryBlackBox
+  (1 u : ClosedBox () Configuration) ->
+  App1 e (ClosedBox () Configuration)
 stepHereditaryWith minDim = stepHereditaryStepsWith minDim 1
-
-||| Universal non-perturbing external projection (`0 same : uOut = uIn`), observer-agnostic
-||| across `FinSc-Lens` (`applyExternalLens lens`), projective frames, or raw readouts.
-export
-observeHereditaryPure :
-  (Configuration -> out) ->
-  (1 u : HereditaryBlackBox) ->
-  App1 e (PureObservation u out)
-observeHereditaryPure proj (MkHereditaryBox root) =
-  let val = proj root
-  in App1.pure1 (MkPureObs (MkHereditaryBox root) val Refl)
-
-||| Consumes the linear `HereditaryBlackBox` once (`One -> Any`), returning the quenched final `Configuration`.
-export
-closeHereditary0D : (1 u : HereditaryBlackBox) -> App1 {u=Any} e Configuration
-closeHereditary0D (MkHereditaryBox root) = App1.pure root
 
 --------------------------------------------------------------------------------
 -- 4. COMPILE-TIME QTT 0 DISJOINT-SHAPE & ZERO-SUM THEOREMS

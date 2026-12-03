@@ -12,6 +12,6 @@ sourcedir = "src"
 modules = FinScSpace.Geometry.Affine
         , FinScSpace.Geometry.Projective
         , FinScSpace.Dynamics.Evolution
-        , FinScSpace.Dynamics.FlatUniverse
+        , FinScSpace.Dynamics.ClosedUniverse
         , FinScSpace.Dynamics.HereditaryUniverse
         , FinScSpace
