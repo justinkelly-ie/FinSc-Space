@@ -205,10 +205,12 @@ seedBoundDipole ax posVec negVec amp =
 public export
 transverseEnv4 : Ord k => (SignedCoord -> k) -> (t0 : SignedCoord) -> (halfA, fullA : BoxInt) -> Box BoxInt k
 transverseEnv4 mkAxisCoord t0 halfA fullA =
-  addAtKeyBox (mkAxisCoord (t0 - 1)) halfA $
-  addAtKeyBox (mkAxisCoord t0)       fullA $
-  addAtKeyBox (mkAxisCoord (t0 + 1)) fullA $
-  singletonBox (mkAxisCoord (t0 + 2)) halfA
+  fromListBox
+    [ (mkAxisCoord (t0 - 1), halfA)
+    , (mkAxisCoord t0,       fullA)
+    , (mkAxisCoord (t0 + 1), fullA)
+    , (mkAxisCoord (t0 + 2), halfA)
+    ]
 
 ||| Balanced zero-sum 4-layer directed pulse propagating along `+X` with envelope along `transAxis`.
 public export
@@ -230,12 +232,14 @@ seedDirectedPulse ax center@(x0 :: rest) transAxis amp =
       e3        = mkCoord ax (the (Space 1) [x0])
       e4        = mkCoord ax (the (Space 1) [x0 + 1])
       e5        = mkCoord ax (the (Space 1) [x0 + 2])
-      rowPol    = setMaxelEdge e2 e2 (MkBoxInt (-1)) $
-                  setMaxelEdge e4 e4 (MkBoxInt 1)    $
-                  setMaxelEdge e1 e2 (MkBoxInt (-2)) $
-                  setMaxelEdge e2 e3 (MkBoxInt (-2)) $
-                  setMaxelEdge e3 e4 (MkBoxInt 2)    $
-                  singletonMaxelEdge e4 e5 (MkBoxInt 2)
+      rowPol    = fromListMaxel
+                  [ (e2, e2, MkBoxInt (-1))
+                  , (e4, e4, MkBoxInt 1)
+                  , (e1, e2, MkBoxInt (-2))
+                  , (e2, e3, MkBoxInt (-2))
+                  , (e3, e4, MkBoxInt 2)
+                  , (e4, e5, MkBoxInt 2)
+                  ]
   in MkEvolutionState (shiftConvolveMaxel rowPol tEnv) emptyMaxel emptyMaxel
 
 ||| Seeds a balanced zero-sum antisymmetric directed-edge flux link `srcVec -> dstVec` with weight `u`.
@@ -393,7 +397,7 @@ stepDynamicsCore ax outerPasses innerTicks lagDiv loadCutDiv decayNum decayDen l
           fullTriple = powQuadraticTriple innerTicks baseTriple
           paceBudget = if lagDiv > 0 && m0 > 0 then m0 * lagDiv else 0
           axesBox    = activeAxisAtomsOf ax st.polarityMaxel
-          unitSt     = activeUnitAxesOf ax st.polarityMaxel
+          unitSt     = activeUnitAxesFromAtoms ax axesBox
           actSrc0    = activeQuadranceSource (lagDiv > 0) linkCoup st.polarityMaxel
           newLoad    = stepCausalLoadMaxel unitSt lagDiv loadCutDiv decayNum decayDen actSrc0 st.loadMaxel
           runPasses  : Nat -> (Maxel BoxInt k k DiagAntisymForm, Maxel BoxInt k k SymForm, Nat, Nat) ->

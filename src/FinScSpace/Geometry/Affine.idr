@@ -112,15 +112,18 @@ activeAxisAtomsOf ax pol =
              ax.baseAxes pol
 
 public export
+activeUnitAxesFromAtoms : GroupCoord k => AxisBasis k -> Box BoxInt PureMultiset -> Box BoxInt k
+activeUnitAxesFromAtoms ax atoms =
+  if not ax.allowEmergentAxes || atoms == ax.baseAxes
+    then ax.unitAxes
+    else unitStencilBox ax.axisStep atoms
+
+public export
 activeUnitAxesOf : GroupCoord k => {form : MaxelForm k k} -> AxisBasis k -> Maxel BoxInt k k form -> Box BoxInt k
 activeUnitAxesOf ax pol =
   if not ax.allowEmergentAxes
     then ax.unitAxes
-    else
-      let atoms = activeAxisAtomsOf ax pol
-      in if atoms == ax.baseAxes
-           then ax.unitAxes
-           else unitStencilBox ax.axisStep atoms
+    else activeUnitAxesFromAtoms ax (activeAxisAtomsOf ax pol)
 
 ||| Builds an `AxisBasis k` over any `GroupCoord k`.
 public export
@@ -176,12 +179,12 @@ polyVar i = singletonBox (unitSpace i) (MkBoxInt 1)
 ||| Sparse 2-component vector `Box BoxInt (Fin 2)`.
 public export
 vec2Box : BoxInt -> BoxInt -> Box BoxInt (Fin 2)
-vec2Box a b = setBox (FS FZ) b (singletonBox (the (Fin 2) FZ) a)
+vec2Box a b = fromListBox [(FZ, a), (FS FZ, b)]
 
 ||| Sparse 3-component vector `Box BoxInt (Fin 3)`.
 public export
 vec3Box : BoxInt -> BoxInt -> BoxInt -> Box BoxInt (Fin 3)
-vec3Box t r s = setBox (FS (FS FZ)) s (setBox (FS FZ) r (singletonBox (the (Fin 3) FZ) t))
+vec3Box t r s = fromListBox [(FZ, t), (FS FZ, r), (FS (FS FZ), s)]
 
 ||| Canonical symmetric quadrance `Maxel` (`SymForm`) of `pol : Maxel BoxInt k k DiagAntisymForm`:
 ||| diagonal `(a, a)` holds `2 * p(a)^2` and off-diagonal `(a, b)` (`a < b`) holds `u_{ab}^2`.
