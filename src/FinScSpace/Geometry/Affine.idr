@@ -106,10 +106,8 @@ activeAxisAtomsOf : {form : MaxelForm k k} -> AxisBasis k -> Maxel BoxInt k k fo
 activeAxisAtomsOf ax pol =
   if not ax.allowEmergentAxes
     then ax.baseAxes
-    else supportBox $
-           foldStoredMaxel
-             (\a, b, _, acc => acc <+> siteAxisAtoms (ax.toSiteMSet a) <+> siteAxisAtoms (ax.toSiteMSet b))
-             ax.baseAxes pol
+    else supportBox (ax.baseAxes <+>
+                     foldMapMaxel (\a, b, _ => siteAxisAtoms (ax.toSiteMSet a) <+> siteAxisAtoms (ax.toSiteMSet b)) pol)
 
 public export
 activeUnitAxesFromAtoms : GroupCoord k => AxisBasis k -> Box BoxInt PureMultiset -> Box BoxInt k
@@ -191,8 +189,8 @@ vec3Box t r s = fromListBox [(FZ, t), (FS FZ, r), (FS (FS FZ), s)]
 public export
 quadranceOf : Ord k => Maxel BoxInt k k DiagAntisymForm -> Maxel BoxInt k k SymForm
 quadranceOf pol =
-  let pSq = pol .*. pol
-  in pSq <+> diagEmbedMaxel (diagBox pSq)
+  let (diagSq, offSq) = partitionDiagOffMaxel (pol .*. pol)
+  in scaleM 2 diagSq <+> offSq
 
 ||| Symmetric bilinear dot product `u^T g v` evaluated over any `SymForm` metric `Maxel`.
 public export

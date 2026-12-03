@@ -262,15 +262,14 @@ activeQuadranceSource :
   Maxel BoxInt k k SymForm
 activeQuadranceSource False _        _   = emptyMaxel
 activeQuadranceSource True  linkCoup pol =
-  let qM      = quadranceOf pol
-      fluxSq  = offDiagMaxel qM
-      incU2   = scaleDivPruneBox 2 1 (contractRMaxel fluxSq)
-      siteSrc = diagEmbedMaxel (diagBox qM <+> incU2)
-      linkSrc = if linkCoup <= 0
-                  then emptyMaxel
-                  else if linkCoup == 1
-                    then fluxSq
-                    else scaleM linkCoup fluxSq
+  let (diagQ, fluxSq) = partitionDiagOffMaxel (quadranceOf pol)
+      incU2           = scaleDivPruneBox 2 1 (contractRMaxel fluxSq)
+      siteSrc         = diagQ <+> diagEmbedMaxel incU2
+      linkSrc         = if linkCoup <= 0
+                          then emptyMaxel
+                          else if linkCoup == 1
+                            then fluxSq
+                            else scaleM linkCoup fluxSq
   in siteSrc <+> linkSrc
 
 ||| Causal 1-hop retarded interaction-load step across arbitrary-dimension `unitSt` (`c = 1`, `SymForm`).
@@ -306,15 +305,13 @@ canonLinkStart stepDir a b =
 public export
 collectAxisLinks : GroupCoord k => k -> Maxel BoxInt k k DiagAntisymForm -> Box BoxInt k
 collectAxisLinks stepDir pol =
-  foldStoredMaxel
-    (\a, b, _, acc =>
-       if a == b
-         then setBox a (MkBoxInt 1) (setBox (coordSub a stepDir) (MkBoxInt 1) acc)
-         else case canonLinkStart stepDir a b of
-                Just s  => setBox s (MkBoxInt 1) acc
-                Nothing => acc)
-    BoxLeaf
-    pol
+  supportBox $
+    foldMapMaxel
+      (\a, b, _ =>
+         if a == b
+           then singletonBox a (MkBoxInt 1) <+> singletonBox (coordSub a stepDir) (MkBoxInt 1)
+           else maybe BoxLeaf (\s => singletonBox s (MkBoxInt 1)) (canonLinkStart stepDir a b))
+      pol
 
 public export
 applyLinkExchangeTriple :

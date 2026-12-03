@@ -66,11 +66,12 @@ unpackLocalizedKey = extractSignedPair (MkBoxInt 1) (MkBoxInt 2) (MkBoxInt 1) (M
 public export
 lookupLocalizedAt : (targetPos : Configuration) -> Configuration -> Configuration
 lookupLocalizedAt targetPos (MkHMSet b) =
-  foldBox (\entry, w, acc =>
-             case unpackLocalizedKey entry of
-               Just (posM, pay) => if posM == targetPos then acc <+> scaleM w pay else acc
-               Nothing          => acc)
-          emptyHMSet b
+  foldMapBox {m = Configuration}
+    (\entry, w =>
+       case unpackLocalizedKey entry of
+         Just (posM, pay) => if posM == targetPos then scaleM w pay else emptyHMSet
+         Nothing          => emptyHMSet)
+    b
 
 --------------------------------------------------------------------------------
 -- 2. ZERO-TAG ZERO-COPY HEREDITARY ROOT CODEC (`EvolutionState <-> Configuration`)
@@ -95,15 +96,17 @@ packMaxelToBox :
   Box BoxInt Configuration ->
   Maxel BoxInt PureMultiset PureMultiset form ->
   Box BoxInt Configuration
-packMaxelToBox antisymEdges =
-  foldStoredMaxel
-    (\posA, posB, w, acc =>
+packMaxelToBox antisymEdges initBox m =
+  initBox <+>
+  foldMapMaxel
+    (\posA, posB, w =>
        if posA == posB
-         then addAtKeyBox posA w acc
-         else let b1 = addAtKeyBox (mkEdgeKey posA posB) w acc
+         then singletonBox posA w
+         else let b1 = singletonBox (mkEdgeKey posA posB) w
               in if antisymEdges
-                   then addAtKeyBox (mkEdgeKey posB posA) (negWeight w) b1
+                   then b1 <+> singletonBox (mkEdgeKey posB posA) (negWeight w)
                    else b1)
+    m
 
 ||| Packs active polarity sites (`a == b -> a`) and balanced directed-edge pairs (`mkEdgeKey a b : +w`, `mkEdgeKey b a : -w`).
 public export
@@ -120,13 +123,14 @@ packSymMaxelToHMSet symM = MkHMSet (packMaxelToBox False BoxLeaf symM)
 public export
 unpackHMSetToSymMaxel : Configuration -> Maxel BoxInt PureMultiset PureMultiset SymForm
 unpackHMSetToSymMaxel (MkHMSet b) =
-  foldBox (\entry, mult, acc =>
-             if isSiteKey entry
-               then addAtMaxelEdge entry entry mult acc
-               else case unpackEdgeKey entry of
-                      Just (a, b) => addAtMaxelEdge a b mult acc
-                      Nothing     => acc)
-          emptyMaxel b
+  foldMapBox {m = Maxel BoxInt PureMultiset PureMultiset SymForm}
+    (\entry, mult =>
+       if isSiteKey entry
+         then singletonMaxelEdge entry entry mult
+         else case unpackEdgeKey entry of
+                Just (a, b) => singletonMaxelEdge a b mult
+                Nothing     => emptyMaxel)
+    b
 
 public export
 packSymDipole :
