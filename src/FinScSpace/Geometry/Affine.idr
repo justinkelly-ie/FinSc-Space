@@ -216,7 +216,7 @@ redMetric = diagEmbedNested (tabulateFinBox (\i => case i of FZ => 1; FS _ => -1
 ||| Planar Null (Green) metric `[[0, 1], [1, 0]]` (`Q_g = 2 dx dy`).
 public export
 greenMetric : Box (Box BoxInt (Fin 2)) (Fin 2)
-greenMetric = setSymEdge FZ (FS FZ) 1 BoxLeaf
+greenMetric = setMirroredEdge id FZ (FS FZ) 1 BoxLeaf
 
 ||| Squaring helper keeping polynomial expressions compact.
 public export
@@ -238,6 +238,11 @@ triangleQuadrea : Ord k => Box (Box BoxInt k) k -> (v1, v2 : Box BoxInt k) -> Bo
 triangleQuadrea g v1 v2 =
   archimedesQuadrea (metricQuadrance g v1) (metricQuadrance g v2) (metricQuadrance g (subM v2 v1))
 
+||| Drops index `FZ` from a `Fin (S n)` `Box` by shifting tail keys `FS i -> i`.
+public export
+shiftTailFin : {n : Nat} -> ZeroGroup v => Box v (Fin (S n)) -> Box v (Fin n)
+shiftTailFin = foldMapBox (\k, w => case k of FZ => BoxLeaf; FS i => singletonBox i w)
+
 ||| Intrinsic scaled (`2 * G`) `n x n` symmetric vertex Gram nested `Box` from a symmetric `(S n)`-vertex
 ||| edge-quadrance `Box (Box BoxInt (Fin (S n))) (Fin (S n))` (`0` = apex, `1..n` = star vertices).
 public export
@@ -246,20 +251,9 @@ gramFromEdgeQuadrances :
   Box (Box BoxInt (Fin (S n))) (Fin (S n)) ->
   Box (Box BoxInt (Fin n)) (Fin n)
 gramFromEdgeQuadrances {n} q =
-  let q0 : Box BoxInt (Fin n)
-      q0 = foldMapNestedBox
-             (\a, b, w => case (a, b) of
-                            (FZ, FS i) => singletonBox i w
-                            _          => BoxLeaf)
-             q
-      edgeM : Box (Box BoxInt (Fin n)) (Fin n)
-      edgeM = foldMapNestedBox
-                (\a, b, w => case (a, b) of
-                               (FS i, FS j) => if i == j then BoxLeaf else singletonNestedBox i j w
-                               _            => BoxLeaf)
-                q
-      u : Box BoxInt (Fin n)
-      u = tabulateFinBox (\_ => 1)
+  let q0    = shiftTailFin (lookupBox FZ q)
+      edgeM = offDiagNested (mapPruneBox shiftTailFin (shiftTailFin q))
+      u     = tabulateFinBox {n} (\_ => MkBoxInt 1)
   in subM ((q0 >< u) <+> (u >< q0)) edgeM
 
 --------------------------------------------------------------------------------
@@ -272,7 +266,7 @@ public export
        p0 = [0, 0]
        p1 : Space 2
        p1 = [1, 0]
-       e  = FinScBox.Box.setAntisymEdge p0 p1 (MkBoxInt 12) BoxLeaf
+       e  = FinScBox.Box.setMirroredEdge FinScBox.Interfaces.negWeight p0 p1 (MkBoxInt 12) BoxLeaf
    in (FinScBox.Box.nestedNodeCount e == 2) &&
       (FinScBox.Box.traceNested e == MkBoxInt 0) &&
       (FinScBox.Box.lookupNestedBox p1 p0 e == MkBoxInt (-12))) = True

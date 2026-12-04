@@ -17,10 +17,17 @@ import FinScSpace.Dynamics.ClosedUniverse
 --    Five mutually disjoint structural shapes with ZERO synthetic integer tags:
 --      1. Active D-Dim Vertex       : positive scalar axis atoms `{ [] : i }` (`isSiteKey`)
 --      2. Active Directed Edge      : `{ wrapBox posA : +1, wrapBox posB : -1 }` (`mkEdgeKey`)
---      3. Causal Load Dipole        : `wrapBox (wrapBox loadM)` (`mkLoadKey`)
---      4. Throttle Balance Dipole   : `wrapBox { thrM : -1 }` (`mkThrottleKey`)
+--      3. Causal Load Dipole        : `mkSignedWrapKey 1 loadM` (`wrapBox (wrapBox loadM)`)
+--      4. Throttle Balance Dipole   : `mkSignedWrapKey (-1) thrM` (`wrapBox { thrM : -1 }`)
 --      5. Localized Sub-Config      : `{ wrapBox pos : +1, { pay : -2 } : +2 }` (`mkLocalizedKey`)
 --------------------------------------------------------------------------------
+
+||| Symmetric root-storage channel wrap weight (`LoadChan -> +1`, `ThrottleChan -> -1`).
+public export
+symChannelWrapSign : StateChannel -> Maybe BoxInt
+symChannelWrapSign LoadChan     = Just (MkBoxInt 1)
+symChannelWrapSign ThrottleChan = Just (MkBoxInt (-1))
+symChannelWrapSign PolChan      = Nothing
 
 ||| Pure signed wrapped channel key `wrapBox { m : w }` inside `Configuration`.
 public export
@@ -40,17 +47,6 @@ unpackSignedWrapKey : BoxInt -> Configuration -> Maybe Configuration
 unpackSignedWrapKey expectedW entry = do
   (m, w) <- unpackSignedWrapEntry entry
   if w == expectedW then Just m else Nothing
-
-||| Pure causal interaction-load (`w = +1`) and pacing-throttle (`w = -1`) keys and decoders.
-public export
-mkLoadKey, mkThrottleKey : Configuration -> Configuration
-mkLoadKey     = mkSignedWrapKey (MkBoxInt 1)
-mkThrottleKey = mkSignedWrapKey (MkBoxInt (-1))
-
-public export
-unpackLoadKey, unpackThrottleKey : Configuration -> Maybe Configuration
-unpackLoadKey     = unpackSignedWrapKey (MkBoxInt 1)
-unpackThrottleKey = unpackSignedWrapKey (MkBoxInt (-1))
 
 ||| Pure localized sub-configuration key `{ wrapBox pos : +1, { payload : -2 } : +2 }` over any `Configuration` site `pos`.
 public export
@@ -78,12 +74,6 @@ lookupLocalizedAt targetPos (MkHMSet b) =
 --------------------------------------------------------------------------------
 -- 2. ZERO-TAG ZERO-COPY HEREDITARY ROOT CODEC (`EvolutionState <-> Configuration`)
 --------------------------------------------------------------------------------
-
-public export
-addBalancedUnitDipole : (posK, negK : Configuration) -> Box BoxInt Configuration -> Box BoxInt Configuration
-addBalancedUnitDipole posK negK acc =
-  let MkHMSet d = balancedDipoleHMSet posK negK
-  in acc <+> d
 
 public export
 hasBalancedPartner : (oppK : Configuration) -> (mult : BoxInt) -> Box BoxInt Configuration -> Bool
@@ -126,7 +116,7 @@ unpackHMSetToSymBox (MkHMSet b) =
        if isSiteKey entry
          then setNestedBox entry entry mult acc
          else case unpackEdgeKey entry of
-                Just (a, b) => addAtSymEdge a b mult acc
+                Just (a, b) => addAtMirroredEdge id a b mult acc
                 Nothing     => acc)
     BoxLeaf
     b
@@ -141,7 +131,8 @@ packSymDipole mkKey nestedM acc =
   let m = packSymBoxToHMSet nestedM
   in if m == emptyHMSet
        then acc
-       else addBalancedUnitDipole (mkKey m) (mkKey (-m)) acc
+       else let MkHMSet d = balancedDipoleHMSet (mkKey m) (mkKey (-m))
+            in acc <+> d
 
 public export
 hasSignedUnitPartner : (oppK : Configuration) -> (mult : BoxInt) -> Box BoxInt Configuration -> Bool
@@ -150,14 +141,16 @@ hasSignedUnitPartner oppK mult rootBox =
   hasBalancedPartner oppK mult rootBox
 
 ||| Packs `EvolutionState PureMultiset` cleanly into ONE zero-sum `Configuration` root
-||| with ZERO synthetic tags and `O(1)` zero-copy sealing for load and throttle dipoles.
+||| with ZERO synthetic tags and `O(1)` zero-copy sealing across `StateChannel`.
 public export
 packEvolutionStateToRoot : Box BoxInt Configuration -> EvolutionState PureMultiset -> Configuration
 packEvolutionStateToRoot keptBox st =
-  let bAct = packPolarityBox keptBox (polarityBox st)
-      bLd  = packSymDipole mkLoadKey (loadBox st) bAct
-      bThr = packSymDipole mkThrottleKey (throttleBox st) bLd
-  in MkHMSet bThr
+  MkHMSet $ foldBox
+    (\chan, m, acc =>
+       case symChannelWrapSign chan of
+         Just w  => packSymDipole (mkSignedWrapKey w) m acc
+         Nothing => packPolarityBox acc m)
+    keptBox st
 
 ||| Direct single-pass decoder from `root : Configuration` to `(keptNonField, EvolutionState PureMultiset)`
 ||| updating only the single target channel per entry (zero per-entry `EvolutionState` / `unionBox` overhead).
@@ -171,7 +164,7 @@ unpackRootToEvolutionState (MkHMSet rootBox) =
                      else case unpackEdgeKey entry of
                             Just (a, b) =>
                               if compare a b == LT
-                                then (kAcc, addAtAntisymEdge a b mult pAcc, lAcc, tAcc)
+                                then (kAcc, addAtMirroredEdge negWeight a b mult pAcc, lAcc, tAcc)
                                 else (kAcc, pAcc, lAcc, tAcc)
                             Nothing =>
                               case unpackSignedWrapEntry entry of
@@ -195,12 +188,12 @@ verifyRootBalancedDipoles (MkHMSet rootBox) =
             case unpackEdgeKey entry of
               Just (a, b) => hasBalancedPartner (mkEdgeKey b a) mult rootBox
               Nothing =>
-                case unpackLoadKey entry of
-                  Just loadM => hasSignedUnitPartner (mkLoadKey (-loadM)) mult rootBox
-                  Nothing =>
-                    case unpackThrottleKey entry of
-                      Just thrM => hasSignedUnitPartner (mkThrottleKey (-thrM)) mult rootBox
-                      Nothing   => True)
+                case unpackSignedWrapEntry entry of
+                  Just (symM, w) =>
+                    if w == MkBoxInt 1 || w == MkBoxInt (-1)
+                      then hasSignedUnitPartner (mkSignedWrapKey w (-symM)) mult rootBox
+                      else True
+                  Nothing => True)
          rootBox
 
 ||| Model B multi-sweep closed dispatcher unpacking `root` once, running `steps` sweeps, and repacking once.
@@ -218,10 +211,10 @@ checkTagFreePackUnpackRoundTrip =
   let actDp = seedBoundDipole (pureMSetBasis 3) [2, 1, 3] [2, 1, 4] 3
       p0    = mkPureCoord [0, 0, 0]
       p1    = mkPureCoord [1, 0, 1]
-      edgeF = setAntisymEdge p1 p0 (MkBoxInt 5) BoxLeaf
-      loadB = diagEmbedNested (singletonBox p0 (MkBoxInt 16)) <+> setSymEdge p1 p0 (MkBoxInt 25) BoxLeaf
-      thrB  = setSymEdge p0 p1 (MkBoxInt 11) BoxLeaf <+>
-              setSymEdge p0 (mkPureCoord [0, 1, 1]) (MkBoxInt (-23)) BoxLeaf
+      edgeF = setMirroredEdge negWeight p1 p0 (MkBoxInt 5) BoxLeaf
+      loadB = diagEmbedNested (singletonBox p0 (MkBoxInt 16)) <+> setMirroredEdge id p1 p0 (MkBoxInt 25) BoxLeaf
+      thrB  = setMirroredEdge id p0 p1 (MkBoxInt 11) BoxLeaf <+>
+              setMirroredEdge id p0 (mkPureCoord [0, 1, 1]) (MkBoxInt (-23)) BoxLeaf
       st0   = mkEvolutionState (polarityBox actDp <+> edgeF) loadB thrB
       root0 = packEvolutionStateToRoot BoxLeaf st0
       st1   = snd (unpackRootToEvolutionState root0)
@@ -291,14 +284,14 @@ public export
   (let sampleDipole = sampleUnitPairMSet
        site = mkPureCoord [-1, 2, -3]
        edge = mkEdgeKey emptyHMSet (wrapBox (axisAtom 2))
-       load = mkLoadKey sampleDipole
-       thr  = mkThrottleKey sampleDipole
+       load = mkSignedWrapKey 1 sampleDipole
+       thr  = mkSignedWrapKey (-1) sampleDipole
        loc  = mkLocalizedKey (mkPureCoord [-5, 0, 2]) (scalarKeyHMSet 2)
-   in isSiteKey site && isNothing (unpackEdgeKey site) && isNothing (unpackLoadKey site) && isNothing (unpackThrottleKey site) && isNothing (unpackLocalizedKey site) &&
-      not (isSiteKey edge) && isNothing (unpackLoadKey edge) && isNothing (unpackThrottleKey edge) && isNothing (unpackLocalizedKey edge) &&
-      not (isSiteKey load) && isNothing (unpackEdgeKey load) && isNothing (unpackThrottleKey load) && isNothing (unpackLocalizedKey load) &&
-      not (isSiteKey thr)  && isNothing (unpackEdgeKey thr)  && isNothing (unpackLoadKey thr)  && isNothing (unpackLocalizedKey thr) &&
-      not (isSiteKey loc)  && isNothing (unpackEdgeKey loc)  && isNothing (unpackLoadKey loc)  && isNothing (unpackThrottleKey loc)) = True
+   in isSiteKey site && isNothing (unpackEdgeKey site) && isNothing (unpackSignedWrapEntry site) && isNothing (unpackLocalizedKey site) &&
+      not (isSiteKey edge) && isNothing (unpackSignedWrapEntry edge) && isNothing (unpackLocalizedKey edge) &&
+      not (isSiteKey load) && isNothing (unpackEdgeKey load) && (unpackSignedWrapKey 1 load == Just sampleDipole) && isNothing (unpackSignedWrapKey (-1) load) && isNothing (unpackLocalizedKey load) &&
+      not (isSiteKey thr)  && isNothing (unpackEdgeKey thr)  && (unpackSignedWrapKey (-1) thr == Just sampleDipole) && isNothing (unpackSignedWrapKey 1 thr) && isNothing (unpackLocalizedKey thr) &&
+      not (isSiteKey loc)  && isNothing (unpackEdgeKey loc)  && isNothing (unpackSignedWrapEntry loc)) = True
 prfFiveShapesDisjoint = Refl
 
 public export

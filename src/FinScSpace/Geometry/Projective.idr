@@ -189,7 +189,7 @@ skewBox v =
   let t = lookupBox FZ v
       r = lookupBox (FS FZ) v
       s = lookupBox (FS (FS FZ)) v
-  in fromListAntisymNested [(FZ, FS FZ, negate s), (FZ, FS (FS FZ), r), (FS FZ, FS (FS FZ), negate t)]
+  in fromListMirroredNested negWeight [(FZ, FS FZ, negate s), (FZ, FS (FS FZ), r), (FS FZ, FS (FS FZ), negate t)]
 
 public export
 skewBoxG : Box (Box BoxInt (Fin 3)) (Fin 3) -> Box BoxInt (Fin 3) -> Box (Box BoxInt (Fin 3)) (Fin 3)
@@ -205,6 +205,31 @@ frameActionBox g x v =
       symP = scaleM (MkBoxInt 2) (v >< gv)
       skwP = scaleM (MkBoxInt 2 * x) (skewBoxG g v)
   in idM <+> symP <+> skwP
+
+||| Coordinate-free scaled `g`-orthogonal Householder reflection matrix on active domain `dom`:
+||| `H_g(u) = Q_g(u) * I_dom - 2 * (u >< g u)` over any `Ord k` (`H_g(u)^2 = Q_g(u)^2 * I_dom`).
+public export
+householderMatrixOn :
+  {0 uDom : Type} ->
+  Ord k =>
+  ZeroGroup uDom =>
+  Box uDom k ->
+  Box (Box BoxInt k) k ->
+  Box BoxInt k ->
+  Box (Box BoxInt k) k
+householderMatrixOn dom g u =
+  let gv = actNestedR g u
+      qU = u <.> gv
+  in subM (scaleM qU (idNestedOn dom)) (scaleM (MkBoxInt 2) (u >< gv))
+
+||| Matrix-free scaled `g`-orthogonal Householder reflection `v |-> Q_g(u) * v - 2 * <v, u>_g * u` over any `Ord k`.
+public export
+reflectVector : Ord k => Box (Box BoxInt k) k -> Box BoxInt k -> Box BoxInt k -> Box BoxInt k
+reflectVector g u v =
+  let gv = actNestedR g u
+      qU = the BoxInt (u <.> gv)
+      vg = the BoxInt (v <.> gv)
+  in subM (scaleM qU v) (scaleM (MkBoxInt 2 * vg) u)
 
 ||| Five-way causal classification of a `2x2` nested `Box` frame.
 public export
@@ -239,7 +264,7 @@ Show CausalLorentzType where
 ||| Antisymmetric Dihedron unit `J = [[0, -1], [1, 0]]`.
 public export
 unitMatJ : Box (Box BoxInt (Fin 2)) (Fin 2)
-unitMatJ = setAntisymEdge FZ (FS FZ) (-1) BoxLeaf
+unitMatJ = setMirroredEdge negWeight FZ (FS FZ) (-1) BoxLeaf
 
 ||| `2x2` Dihedron nested `Box` `x * I + t * J + r * R + s * S = [[x+s, r-t], [r+t, x-s]]`.
 public export
@@ -304,10 +329,11 @@ public export
        w0   = actNestedR m1 v0
        n1   = 1 + metricQuadrance blueMetric v1
        uAll = tabulateFinBox {n = 3} (\_ => MkBoxInt 1)
-       refl = scaleM (MkBoxInt 2) (uAll >< uAll) `subM` scaleM (MkBoxInt 3) (blueMetric {n = 3})
+       refl = householderMatrixOn uAll blueMetric uAll
    in (metricQuadrance blueMetric w0 == n1 * n1 * metricQuadrance blueMetric v0) &&
       isSymNested refl &&
-      (actNestedR refl (actNestedR refl v0) == scaleM (MkBoxInt 9) v0)) = True
+      (actNestedR refl (actNestedR refl v0) == scaleM (MkBoxInt 9) v0) &&
+      (reflectVector blueMetric uAll v0 == actNestedR refl v0)) = True
 prfBlueRotorQuadranceAndReflection = Refl
 
 public export

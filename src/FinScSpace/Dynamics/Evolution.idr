@@ -148,16 +148,12 @@ mkEvolutionState pol load thr = fromListBox [(PolChan, pol), (LoadChan, load), (
 ||| Sterling recognition predicate certifying canonical AVL, zero-pruning, and symmetry invariants across all 3 channels.
 public export
 isCanonicalEvolutionState : Ord k => EvolutionState k -> Bool
-isCanonicalEvolutionState st =
-  let pol = polarityBox st
-      ld  = loadBox st
-      thr = throttleBox st
-  in isCanonicalNestedBox pol &&
-     isCanonicalNestedBox ld &&
-     isCanonicalNestedBox thr &&
-     isAntisymNested (offDiagNested pol) &&
-     isSymNested ld &&
-     isSymNested thr
+isCanonicalEvolutionState =
+  allBox (\chan, m =>
+            isCanonicalNestedBox m &&
+            case chan of
+              PolChan => isAntisymNested (offDiagNested m)
+              _       => isSymNested m)
 
 ||| Total quadrance `2 * sum p(a)^2 + sum_{a < b} u_{ab}^2` computed from `quadranceOf pol`.
 public export
@@ -225,7 +221,7 @@ seedDirectedPulse ax center@(x0 :: rest) transAxis amp =
       e3        = mkCoord ax (the (Space 1) [x0])
       e4        = mkCoord ax (the (Space 1) [x0 + 1])
       e5        = mkCoord ax (the (Space 1) [x0 + 2])
-      rowPol    = fromListAntisymNested
+      rowPol    = fromListMirroredNested negWeight
                   [ (e2, e2, MkBoxInt (-1))
                   , (e4, e4, MkBoxInt 1)
                   , (e1, e2, MkBoxInt (-2))
@@ -239,7 +235,7 @@ seedDirectedPulse ax center@(x0 :: rest) transAxis amp =
 public export
 seedEdgeFlux : {n : Nat} -> Ord k => AxisBasis k -> (srcVec, dstVec : Space n) -> (u : BoxInt) -> EvolutionState k
 seedEdgeFlux ax srcVec dstVec u =
-  singletonBox PolChan (setAntisymEdge (mkCoord ax srcVec) (mkCoord ax dstVec) u BoxLeaf)
+  singletonBox PolChan (setMirroredEdge negWeight (mkCoord ax srcVec) (mkCoord ax dstVec) u BoxLeaf)
 
 --------------------------------------------------------------------------------
 -- 5. CAUSAL 1-HOP INTERACTION LOAD & ENDOGENOUS BRESENHAM THROTTLING
@@ -314,7 +310,7 @@ applyLinkExchangeTriple qt posA posB pA pB uOld pol =
   let res = exchangeQuadraticTriple qt pA pB uOld
       w1  = if res.valA /= pA then setNestedBox posA posA res.valA pol else pol
       w2  = if res.valB /= pB then setNestedBox posB posB res.valB w1  else w1
-  in if res.valU /= uOld then setAntisymEdge posA posB res.valU w2 else w2
+  in if res.valU /= uOld then setMirroredEdge negWeight posA posB res.valU w2 else w2
 
 public export
 linkLoadSum : Ord k => Box (Box BoxInt k) k -> k -> k -> BoxInt
@@ -398,7 +394,7 @@ stepDynamicsCore ax outerPasses innerTicks lagDiv loadCutDiv decayNum decayDen l
                      cost  = if rawC < lagDiv then 0 else rawC
                      bal   = lookupNestedBox posA posB thrA
                      (yCnt, sCnt, newBal) = paceStreamSteps innerTicks paceBudget cost bal
-                     thr1  = if newBal /= bal then setSymEdge posA posB newBal thrA else thrA
+                     thr1  = if newBal /= bal then setMirroredEdge id posA posB newBal thrA else thrA
                      pol1  = if yCnt == 0
                                then polA
                                else let qt = if yCnt == innerTicks then fullTriple
@@ -461,7 +457,7 @@ injectRelicBond ax u k amp =
           Nothing     =>
             let s = ax.fromSiteMSet (projectToSiteMSet k)
             in (s, combine s (ax.axisStep (axisAtom 0)))
-  in u <+> singletonBox PolChan (setAntisymEdge posA posB amp BoxLeaf)
+  in u <+> singletonBox PolChan (setMirroredEdge negWeight posA posB amp BoxLeaf)
 
 ||| Coupled two-multiset boundary flow parameterized by `DynamicsParams`:
 ||| external reservoir `eSrc : Configuration` peels 1 bond quantum (`qAmp`, quadrance `qAmp^2`) per tick
