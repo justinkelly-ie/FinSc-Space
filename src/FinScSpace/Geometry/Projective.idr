@@ -257,42 +257,22 @@ Show CausalLorentzType where
   show InvolutionHalfTurn      = "InvolutionHalfTurn"
   show SingularNullRotor       = "SingularNullRotor"
 
---------------------------------------------------------------------------------
--- 4. 2x2 DIHEDRON NESTED `Box`, `D (x) D` QUATERNION, & `QTT 0` PROOFS
---------------------------------------------------------------------------------
-
-||| Antisymmetric Dihedron unit `J = [[0, -1], [1, 0]]`.
+||| Coordinate-free 5-way causal classification of a 2-key planar operator `(k0, k1) : (k, k)`
+||| via discriminant `tr^2 - 4 * det` without division or `Fin 2` hardcoding.
 public export
-unitMatJ : Box (Box BoxInt (Fin 2)) (Fin 2)
-unitMatJ = setMirroredEdge negWeight FZ (FS FZ) (-1) BoxLeaf
-
-||| `2x2` Dihedron nested `Box` `x * I + t * J + r * R + s * S = [[x+s, r-t], [r+t, x-s]]`.
-public export
-dihedron : (x, t, r, s : BoxInt) -> Box (Box BoxInt (Fin 2)) (Fin 2)
-dihedron x t r s =
-  scaleM x blueMetric <+> scaleM t unitMatJ <+> scaleM r greenMetric <+> scaleM s redMetric
-
-||| Parabolic nilpotent generator `epsilon = R - J` (`epsilon^2 == BoxLeaf`).
-public export
-epsilonDihedron : Box (Box BoxInt (Fin 2)) (Fin 2)
-epsilonDihedron = subM greenMetric unitMatJ
-
-||| Exact `2x2` adjugate via Cayley-Hamilton `tr(M) * I - M` (`D * adjugate D == det D * I`).
-public export
-adjugate : Box (Box BoxInt (Fin 2)) (Fin 2) -> Box (Box BoxInt (Fin 2)) (Fin 2)
-adjugate m = subM (scaleM (traceNested m) blueMetric) m
-
-||| Five-way causal classification of a `2x2` Dihedron nested `Box` via `det` and `traceNested`.
-public export
-classifyDihedron : Box (Box BoxInt (Fin 2)) (Fin 2) -> CausalLorentzType
-classifyDihedron d =
-  let dt = det d
-      tr = traceNested d
+classifyPlaneOn : Ord k => (k, k) -> Box (Box BoxInt k) k -> CausalLorentzType
+classifyPlaneOn (k0, k1) m =
+  let dt = detOn [k0, k1] m
+      tr = lookupNestedBox k0 k0 m + lookupNestedBox k1 k1 m
   in if boxIsZero dt then SingularNullRotor
      else if boxIsZero tr then InvolutionHalfTurn
      else if 4 * dt > tr * tr then EllipticSpatialRotation
      else if 4 * dt < tr * tr then HyperbolicLorentzBoost
      else ParabolicNullRotation
+
+--------------------------------------------------------------------------------
+-- 4. GENERAL BIPARTITE GRADING, HEREDITARY HYPER-OPS & TRACE INVARIANTS
+--------------------------------------------------------------------------------
 
 ||| Light-cone coordinate box `{ { [] : t + x } : 1, { [] : t - x } : 1 }` in `PureMultiset`.
 public export
@@ -313,13 +293,6 @@ wilsonSignedTraceBoxProp dim adj w =
   let tr  = traceNested w
       nrm = traceNested (composeNested w (adj w))
   in MkProportion (tr * abs tr) (dim * nrm)
-
-||| Quaternion units `{i, j, k}` embedded inside coupled Dihedron pair `D (x) D` as antisymmetric nested `Box`es.
-public export
-quatUnitI, quatUnitJ, quatUnitK : Box (Box BoxInt (Fin 2, Fin 2)) (Fin 2, Fin 2)
-quatUnitI = kroneckerNested (negM unitMatJ) redMetric
-quatUnitJ = kroneckerNested blueMetric unitMatJ
-quatUnitK = kroneckerNested unitMatJ greenMetric
 
 public export
 0 prfBlueRotorQuadranceAndReflection :
@@ -344,69 +317,78 @@ public export
       (MkProportion (lookupBox (FS FZ) wB) (lookupBox FZ wB) == MkProportion 3 5)) = True
 prfRedBoostFromPythTriple = Refl
 
+||| Coordinate-free `QTT 0` check on arbitrary `PureMultiset` (`BoxNat`-style keys) and `Fin 3` operators:
+||| `detOn` multiplicativity, null-swap nilpotency `(S - J)^2 = 0` on any pair `(k0, k1)`, and 5-way causal classification.
 public export
-0 prfDihedronBoxDetAndNilpotent :
-  (let d1  = dihedron 2 0 1 0
-       d2  = dihedron 3 0 0 (-1)
-       d12 = composeNested d2 d1
-   in (det d1 == 3) &&
-      (det d12 == det d1 * det d2) &&
-      (composeNested FinScSpace.Geometry.Projective.epsilonDihedron
-                     FinScSpace.Geometry.Projective.epsilonDihedron == BoxLeaf)) = True
-prfDihedronBoxDetAndNilpotent = Refl
+0 prfGeneralDetAndPlanarClassification :
+  (let k0 = the PureMultiset emptyHMSet
+       k1 = wrapBox k0
+       k2 = wrapBox k1
+       ks = [k0, k1, k2]
+       sK = setMirroredEdge id k0 k1 (MkBoxInt 1) BoxLeaf
+       jK = setMirroredEdge negWeight k0 k1 (MkBoxInt (-1)) BoxLeaf
+       nilK = subM sK jK
+       mA = fromListNestedBox [(k0, k0, MkBoxInt 2), (k0, k1, MkBoxInt 1), (k1, k1, MkBoxInt 3), (k2, k2, MkBoxInt (-2)), (k2, k0, MkBoxInt 1)]
+       mB = fromListNestedBox [(k0, k0, MkBoxInt 1), (k1, k0, MkBoxInt 4), (k1, k1, MkBoxInt 2), (k1, k2, MkBoxInt (-1)), (k2, k2, MkBoxInt 3)]
+       mAB = composeNested mB mA
+       idK = diagEmbedNested (setBox k0 (MkBoxInt 1) (singletonBox k1 (MkBoxInt 1)))
+       zK  = setBox k0 (MkBoxInt 1) (singletonBox k1 (MkBoxInt (-1)))
+       opEll = scaleM (MkBoxInt 2) idK <+> jK
+       opHyp = scaleM (MkBoxInt 2) idK <+> diagEmbedNested (setBox k0 (MkBoxInt (-1)) (singletonBox k1 (MkBoxInt 1)))
+       opPar = scaleM (MkBoxInt 3) idK <+> scaleM (MkBoxInt 2) sK <+> scaleM (MkBoxInt 2) jK
+       opInv = jK
+       opSng = idK <+> sK
+   in (detOn ks mAB == detOn ks mA * detOn ks mB) &&
+      (composeNested nilK nilK == BoxLeaf) &&
+      (map (classifyPlaneOn (k0, k1)) [opEll, opHyp, opPar, opInv, opSng] ==
+        [ EllipticSpatialRotation, HyperbolicLorentzBoost, ParabolicNullRotation
+        , InvolutionHalfTurn, SingularNullRotor ]) &&
+      (composeNested (diagEmbedNested zK) (diagEmbedNested zK) == idK)) = True
+prfGeneralDetAndPlanarClassification = Refl
 
+||| Coordinate-free `Z_2` bipartite sectoring (`filterNestedBox` collapsing to `partitionDiagOffNested`
+||| on any 2-key chart), `scaleChildrenHMSet (-1)` child-exponent inversion, and `caretNestedHMSet` null/interior pairing.
 public export
-0 prfWignerThomasPrecession :
-  (let d1  = dihedron 3 0 0 (-1)
-       d2  = dihedron 2 0 1 0
-       p12 = composeNested d1 d2
-       p21 = composeNested d2 d1
-       t12 = lookupNestedBox (FS FZ) FZ p12 - lookupNestedBox FZ (FS FZ) p12
-       t21 = lookupNestedBox (FS FZ) FZ p21 - lookupNestedBox FZ (FS FZ) p21
-   in (t12 /= 0) && (t12 == negate t21)) = True
-prfWignerThomasPrecession = Refl
-
-public export
-0 prfQuaternionFromDihedronTensor :
-  (let gi   = FinScSpace.Geometry.Projective.quatUnitI
-       gj   = FinScSpace.Geometry.Projective.quatUnitJ
-       gk   = FinScSpace.Geometry.Projective.quatUnitK
-       iMat = blueMetric {n = 2}
-       negI = scaleM (MkBoxInt (-1)) (kroneckerNested iMat iMat)
-   in isCanonicalNestedBox gi &&
-      isAntisymNested gi &&
-      (nestedNodeCount gi == 4) &&
-      (composeNested gi gi == negI) &&
-      (composeNested gj gj == negI) &&
-      (composeNested gk gk == negI) &&
-      (composeNested gi gj == gk)) = True
-prfQuaternionFromDihedronTensor = Refl
-
-public export
-checkDihedronZ2AndCaretLaw : Bool
-checkDihedronZ2AndCaretLaw =
-  let d1  = dihedron 2 1 3 (-1)
-      d2  = dihedron 5 (-2) 1 4
-      p1  = partitionDiagOffNested d1
-      p2  = partitionDiagOffNested d2
-      dd  = snd (partitionDiagOffNested (composeNested (fst p1) (fst p2))) == BoxLeaf
-      oo  = snd (partitionDiagOffNested (composeNested (snd p1) (snd p2))) == BoxLeaf
-      do_ = fst (partitionDiagOffNested (composeNested (fst p1) (snd p2))) == BoxLeaf
-      od  = fst (partitionDiagOffNested (composeNested (snd p1) (fst p2))) == BoxLeaf
+checkGeneralZ2AndCaretLaw : Bool
+checkGeneralZ2AndCaretLaw =
+  let k0 = the PureMultiset emptyHMSet
+      k1 = wrapBox k0
+      k2 = wrapBox k1
+      k3 = wrapBox k2
+      isEven : PureMultiset -> Bool
+      isEven k = (k == k0) || (k == k2)
+      evenF = \r, c => isEven r == isEven c
+      oddF  = \r, c => isEven r /= isEven c
+      m1 = fromListNestedBox
+             [(k0, k0, MkBoxInt 2), (k0, k1, MkBoxInt (-1)), (k1, k2, MkBoxInt 3), (k2, k2, MkBoxInt 4), (k3, k0, MkBoxInt 1), (k3, k3, MkBoxInt (-2))]
+      m2 = fromListNestedBox
+             [(k0, k2, MkBoxInt 5), (k1, k0, MkBoxInt 2), (k1, k3, MkBoxInt (-3)), (k2, k1, MkBoxInt 1), (k3, k3, MkBoxInt 3)]
+      e1 = filterNestedBox evenF m1
+      o1 = filterNestedBox oddF  m1
+      e2 = filterNestedBox evenF m2
+      o2 = filterNestedBox oddF  m2
+      eeOk = filterNestedBox oddF  (composeNested e1 e2) == BoxLeaf
+      ooOk = filterNestedBox oddF  (composeNested o1 o2) == BoxLeaf
+      eoOk = filterNestedBox evenF (composeNested e1 o2) == BoxLeaf
+      oeOk = filterNestedBox evenF (composeNested o1 e2) == BoxLeaf
+      p2A = fromListNestedBox [(k0, k0, MkBoxInt 2), (k0, k1, MkBoxInt (-1)), (k1, k0, MkBoxInt 3), (k1, k1, MkBoxInt 5)]
+      twoKeyCollapse =
+        let (dP, oP) = partitionDiagOffNested p2A
+        in (dP == filterNestedBox evenF p2A) && (oP == filterNestedBox oddF p2A)
       x   = polyX
       xIn = scaleChildrenHMSet (-1) x
-      rD  = diagEmbedNested (fromSeqBox [2, 3])
-      rC  = composeNested greenMetric rD == composeNested (adjugate rD) greenMetric
+      sw  = wrapBox (scalarKeyHMSet 2) <+> wrapBox (scalarKeyHMSet (-3))
       lc0 = lightConeBoxHMSet 3 3
       lc1 = lightConeBoxHMSet 3 2
       n0  = caretNestedHMSet lc0 lc0
       n1  = caretNestedHMSet lc1 lc1
-  in dd && oo && do_ && od && rC &&
+  in eeOk && ooOk && eoOk && oeOk && twoKeyCollapse &&
      (x * xIn == 1) &&
+     (scaleChildrenHMSet (-1) (scaleChildrenHMSet (-1) sw) == sw) &&
      (fst n0 /= emptyHMSet) &&
      (fst n1 == emptyHMSet) &&
      (snd n1 == caretHMSet lc1 lc1)
 
 public export
-0 prfDihedronZ2AndCaretLaw : FinScSpace.Geometry.Projective.checkDihedronZ2AndCaretLaw = True
-prfDihedronZ2AndCaretLaw = Refl
+0 prfGeneralZ2AndCaretLaw : FinScSpace.Geometry.Projective.checkGeneralZ2AndCaretLaw = True
+prfGeneralZ2AndCaretLaw = Refl
