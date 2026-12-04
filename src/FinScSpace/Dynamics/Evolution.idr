@@ -99,110 +99,92 @@ canonDynamicsParams mode@(ModeFactor _ _) =
 ||| - `polarityBox` : diagonal site polarity + antisymmetric edge flux (`M[b][a] = -M[a][b]`)
 ||| - `loadBox`     : causal 1-hop retarded interaction load (`M[b][a] = +M[a][b]`) propagating at `c = 1`
 ||| - `throttleBox` : sparse integer Bresenham pacing accumulator (`M[b][a] = +M[a][b]`, pruned at `0`)
+||| Orthogonal state channels keyed inside one nested `Box`:
+||| - `PolChan`      : active antisymmetric flux + diagonal polarity
+||| - `LoadChan`     : symmetric retarded 1-hop interaction load
+||| - `ThrottleChan` : symmetric Bresenham accumulator
 public export
-record EvolutionState (k : Type) where
-  constructor MkEvolutionState
-  polarityBox : Box (Box BoxInt k) k
-  loadBox     : Box (Box BoxInt k) k
-  throttleBox : Box (Box BoxInt k) k
+data StateChannel = PolChan | LoadChan | ThrottleChan
 
 public export
-Ord k => Eq (EvolutionState k) where
-  a == b =
-    a.polarityBox == b.polarityBox &&
-    a.loadBox == b.loadBox &&
-    a.throttleBox == b.throttleBox
+Eq StateChannel where
+  PolChan      == PolChan      = True
+  LoadChan     == LoadChan     = True
+  ThrottleChan == ThrottleChan = True
+  _            == _            = False
 
 public export
-Ord k => Ord (EvolutionState k) where
-  compare a b =
-    case compare a.polarityBox b.polarityBox of
-      EQ => case compare a.loadBox b.loadBox of
-              EQ  => compare a.throttleBox b.throttleBox
-              ord => ord
-      ord => ord
+Ord StateChannel where
+  compare PolChan      PolChan      = EQ
+  compare PolChan      _            = LT
+  compare LoadChan     PolChan      = GT
+  compare LoadChan     LoadChan     = EQ
+  compare LoadChan     ThrottleChan = LT
+  compare ThrottleChan ThrottleChan = EQ
+  compare ThrottleChan _            = GT
 
 public export
-Show k => Show (EvolutionState k) where
-  show s =
-    "EvolutionState(pol=" ++ show s.polarityBox ++
-    ", load=" ++ show s.loadBox ++
-    ", thr=" ++ show s.throttleBox ++ ")"
+Show StateChannel where
+  show PolChan      = "Pol"
+  show LoadChan     = "Load"
+  show ThrottleChan = "Thr"
+
+||| Three-channel nested evolution state as one parent-child `Box`:
+||| inherits `Eq`, `Ord`, `Show`, `Semigroup`, `Monoid`, `ZeroGroup`, and `MultisetAlgebra BoxInt`.
+public export
+EvolutionState : Type -> Type
+EvolutionState k = Box (Box (Box BoxInt k) k) StateChannel
+
+public export
+polarityBox, loadBox, throttleBox : Ord k => EvolutionState k -> Box (Box BoxInt k) k
+polarityBox = lookupBox PolChan
+loadBox     = lookupBox LoadChan
+throttleBox = lookupBox ThrottleChan
+
+public export
+mkEvolutionState : Ord k => (pol, load, thr : Box (Box BoxInt k) k) -> EvolutionState k
+mkEvolutionState pol load thr = fromListBox [(PolChan, pol), (LoadChan, load), (ThrottleChan, thr)]
 
 ||| Sterling recognition predicate certifying canonical AVL, zero-pruning, and symmetry invariants across all 3 channels.
 public export
 isCanonicalEvolutionState : Ord k => EvolutionState k -> Bool
 isCanonicalEvolutionState st =
-  isCanonicalNestedBox st.polarityBox &&
-  isCanonicalNestedBox st.loadBox &&
-  isCanonicalNestedBox st.throttleBox &&
-  isAntisymNested (offDiagNested st.polarityBox) &&
-  isSymNested st.loadBox &&
-  isSymNested st.throttleBox
-
-public export
-Ord k => Semigroup (EvolutionState k) where
-  (<+>) a b =
-    MkEvolutionState
-      (a.polarityBox <+> b.polarityBox)
-      (a.loadBox <+> b.loadBox)
-      (a.throttleBox <+> b.throttleBox)
-
-public export
-Ord k => Monoid (EvolutionState k) where
-  neutral = MkEvolutionState BoxLeaf BoxLeaf BoxLeaf
-
-public export
-Ord k => ZeroGroup (EvolutionState k) where
-  zeroWeight = neutral
-  isZero st = isZero st.polarityBox && isZero st.loadBox && isZero st.throttleBox
-  addWeight  = (<+>)
-  negWeight s = MkEvolutionState (negM s.polarityBox) (negM s.loadBox) (negM s.throttleBox)
-  hadamardWeight a b =
-    MkEvolutionState
-      (a.polarityBox .*. b.polarityBox)
-      (a.loadBox .*. b.loadBox)
-      (a.throttleBox .*. b.throttleBox)
-
-public export
-Ord k => MultisetAlgebra BoxInt (EvolutionState k) where
-  scaleM c s =
-    MkEvolutionState
-      (scaleM c s.polarityBox)
-      (scaleM c s.loadBox)
-      (scaleM c s.throttleBox)
-  dotM a b =
-    (a.polarityBox <.> b.polarityBox) +
-    (a.loadBox <.> b.loadBox) +
-    (a.throttleBox <.> b.throttleBox)
+  let pol = polarityBox st
+      ld  = loadBox st
+      thr = throttleBox st
+  in isCanonicalNestedBox pol &&
+     isCanonicalNestedBox ld &&
+     isCanonicalNestedBox thr &&
+     isAntisymNested (offDiagNested pol) &&
+     isSymNested ld &&
+     isSymNested thr
 
 ||| Total quadrance `2 * sum p(a)^2 + sum_{a < b} u_{ab}^2` computed from `quadranceOf pol`.
 public export
 stateQuadrance : Ord k => EvolutionState k -> BoxInt
 stateQuadrance st =
-  let (diagQ, offQ) = partitionDiagOffNested (quadranceOf st.polarityBox)
+  let (diagQ, offQ) = partitionDiagOffNested (quadranceOf (polarityBox st))
   in totalMassBox (diagNested diagQ) + tdiv2Box (totalMassBox (contractRNested offQ))
 
 public export
 statePolarityNet : Ord k => EvolutionState k -> BoxInt
-statePolarityNet st = traceNested st.polarityBox
+statePolarityNet st = traceNested (polarityBox st)
 
 public export
 stateFluxNet : Ord k => EvolutionState k -> BoxInt
-stateFluxNet st = totalMassBox (contractRNested (offDiagNested st.polarityBox))
+stateFluxNet st = totalMassBox (contractRNested (offDiagNested (polarityBox st)))
 
 public export
 stateFluxAntisym : Ord k => EvolutionState k -> Bool
-stateFluxAntisym st = isAntisymNested (offDiagNested st.polarityBox)
+stateFluxAntisym st = isAntisymNested (offDiagNested (polarityBox st))
 
 public export
 stateLoadSym : Ord k => EvolutionState k -> Bool
-stateLoadSym st = isSymNested st.loadBox
+stateLoadSym st = isSymNested (loadBox st)
 
 public export
 stateActiveWork : EvolutionState k -> Nat
-stateActiveWork st =
-  nestedNodeCount st.polarityBox + nestedNodeCount st.loadBox + nestedNodeCount st.throttleBox
+stateActiveWork = foldBox (\_, chanBox, acc => acc + nestedNodeCount chanBox) 0
 
 --------------------------------------------------------------------------------
 -- 4. BALANCED ZERO-SUM EXCITATIONS & BOUND DIPOLES (ND OVER `Vect n`)
@@ -211,10 +193,7 @@ stateActiveWork st =
 public export
 seedDipoleSites : Ord k => (pPos, pNeg : k) -> (amp : BoxInt) -> EvolutionState k
 seedDipoleSites pPos pNeg amp =
-  MkEvolutionState
-    (subM (singletonNestedBox pPos pPos amp) (singletonNestedBox pNeg pNeg amp))
-    BoxLeaf
-    BoxLeaf
+  singletonBox PolChan (subM (singletonNestedBox pPos pPos amp) (singletonNestedBox pNeg pNeg amp))
 
 ||| Seeds an oscillating bound polarity dipole (`+amp` at `posVec`, `-amp` at `negVec`).
 public export
@@ -254,13 +233,13 @@ seedDirectedPulse ax center@(x0 :: rest) transAxis amp =
                   , (e3, e4, MkBoxInt 2)
                   , (e4, e5, MkBoxInt 2)
                   ]
-  in MkEvolutionState (shiftConvolveNested rowPol tEnv) BoxLeaf BoxLeaf
+  in singletonBox PolChan (shiftConvolveNested rowPol tEnv)
 
 ||| Seeds a balanced zero-sum antisymmetric directed-edge flux link `srcVec -> dstVec` with weight `u`.
 public export
 seedEdgeFlux : {n : Nat} -> Ord k => AxisBasis k -> (srcVec, dstVec : Space n) -> (u : BoxInt) -> EvolutionState k
 seedEdgeFlux ax srcVec dstVec u =
-  MkEvolutionState (setAntisymEdge (mkCoord ax srcVec) (mkCoord ax dstVec) u BoxLeaf) BoxLeaf BoxLeaf
+  singletonBox PolChan (setAntisymEdge (mkCoord ax srcVec) (mkCoord ax dstVec) u BoxLeaf)
 
 --------------------------------------------------------------------------------
 -- 5. CAUSAL 1-HOP INTERACTION LOAD & ENDOGENOUS BRESENHAM THROTTLING
@@ -395,18 +374,21 @@ stepDynamicsCore :
   EvolutionState k ->
   (EvolutionState k, (Nat, Nat))
 stepDynamicsCore ax outerPasses innerTicks lagDiv loadCutDiv decayNum decayDen linkCoup m0 st =
-  if isZero st.polarityBox && isZero st.loadBox && isZero st.throttleBox
+  if isZero st
     then (st, (0, 0))
     else
-      let kInt       = max 1 (cast (outerPasses * innerTicks))
+      let pol0       = polarityBox st
+          load0      = loadBox st
+          thr0       = throttleBox st
+          kInt       = max 1 (cast (outerPasses * innerTicks))
           mSub       = if lagDiv > 0 then kInt * m0 else m0
           baseTriple = pythGeneratorTriple mSub
           fullTriple = powQuadraticTriple innerTicks baseTriple
           paceBudget = if lagDiv > 0 && m0 > 0 then m0 * lagDiv else 0
-          axesBox    = activeAxisAtomsOf ax st.polarityBox
+          axesBox    = activeAxisAtomsOf ax pol0
           unitSt     = activeUnitAxesFromAtoms ax axesBox
-          actSrc0    = activeQuadranceSource (lagDiv > 0) linkCoup st.polarityBox
-          newLoad    = stepCausalLoadBox unitSt lagDiv loadCutDiv decayNum decayDen actSrc0 st.loadBox
+          actSrc0    = activeQuadranceSource (lagDiv > 0) linkCoup pol0
+          newLoad    = stepCausalLoadBox unitSt lagDiv loadCutDiv decayNum decayDen actSrc0 load0
           onePass    : (Box (Box BoxInt k) k, Box (Box BoxInt k) k, Nat, Nat) ->
                        (Box (Box BoxInt k) k, Box (Box BoxInt k) k, Nat, Nat)
           onePass =
@@ -424,8 +406,8 @@ stepDynamicsCore ax outerPasses innerTicks lagDiv loadCutDiv decayNum decayDen l
                                              else powQuadraticTriple yCnt baseTriple
                                     in applyLinkExchangeTriple qt posA posB pA pB uOld polA
                  in (pol1, thr1, yA + yCnt, sA + sCnt))
-      in case iterateN outerPasses onePass (st.polarityBox, st.throttleBox, 0, 0) of
-           (polF, thrF, yF, sF) => (MkEvolutionState polF newLoad thrF, (yF, sF))
+      in case iterateN outerPasses onePass (pol0, thr0, 0, 0) of
+           (polF, thrF, yF, sF) => (mkEvolutionState polF newLoad thrF, (yF, sF))
 
 ||| Evaluates one blind evolution step under explicit `DynamicsParams`.
 public export
@@ -479,7 +461,7 @@ injectRelicBond ax u k amp =
           Nothing     =>
             let s = ax.fromSiteMSet (projectToSiteMSet k)
             in (s, combine s (ax.axisStep (axisAtom 0)))
-  in u <+> MkEvolutionState (setAntisymEdge posA posB amp BoxLeaf) BoxLeaf BoxLeaf
+  in u <+> singletonBox PolChan (setAntisymEdge posA posB amp BoxLeaf)
 
 ||| Coupled two-multiset boundary flow parameterized by `DynamicsParams`:
 ||| external reservoir `eSrc : Configuration` peels 1 bond quantum (`qAmp`, quadrance `qAmp^2`) per tick
@@ -519,9 +501,9 @@ stepCoupledUniversePair ax params seam qAmp (uA, uB) =
         if w >= qAmp then qAmp
         else if w <= negate qAmp then negate qAmp
         else tdiv2Box w
-      deltaPol = mapPruneBox (mapPruneBox clampQ)
-                   (maskByNestedBox (subM uA.polarityBox uB.polarityBox) seam)
-      deltaSt  = MkEvolutionState deltaPol BoxLeaf BoxLeaf
+      deltaPol = mapPruneNestedBox clampQ
+                   (maskByNestedBox (subM (polarityBox uA) (polarityBox uB)) seam)
+      deltaSt  = singletonBox PolChan deltaPol
       (nA, (yA, sA)) = stepDynamicsWith ax params (subM uA deltaSt)
       (nB, (yB, sB)) = stepDynamicsWith ax params (uB <+> deltaSt)
   in if yA + yB == 0 && sA + sB == 0
@@ -541,7 +523,7 @@ prfBoundDipoleZeroNet = Refl
 public export
 0 prfQuadranceBoxTotalMass :
   (let dp = FinScSpace.Dynamics.Evolution.seedBoundDipole (FinScSpace.Geometry.Affine.spaceBasis {n = 2}) [0, 0] [0, 1] 10
-       qM = FinScSpace.Geometry.Affine.quadranceOf dp.polarityBox
+       qM = FinScSpace.Geometry.Affine.quadranceOf (FinScSpace.Dynamics.Evolution.polarityBox dp)
    in (FinScBox.Box.totalMassBox (FinScBox.Box.contractRNested qM) == MkBoxInt 400) &&
       (FinScSpace.Dynamics.Evolution.stateQuadrance dp == 400)) = True
 prfQuadranceBoxTotalMass = Refl

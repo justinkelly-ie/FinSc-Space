@@ -57,7 +57,7 @@ projectToSiteMSet (MkHMSet b) = MkHMSet (filterBox isAxisAtom b)
 ||| (annihilating to `[]` via `[] = +[] - []` when `posA == posB`).
 public export
 mkEdgeKey : (posA, posB : PureMultiset) -> PureMultiset
-mkEdgeKey posA posB = wrapBox (wrapBox posA) - wrapBox (wrapBox posB)
+mkEdgeKey posA posB = balancedDipoleHMSet (wrapBox posA) (wrapBox posB)
 
 ||| Decoder for pure directed-edge keys `mkEdgeKey posA posB` in O(1) outer dispatch.
 public export
@@ -173,16 +173,6 @@ public export
 polyVar : {n : Nat} -> Fin n -> Box BoxInt (Space n)
 polyVar i = singletonBox (unitSpace i) (MkBoxInt 1)
 
-||| Sparse 2-component vector `Box BoxInt (Fin 2)`.
-public export
-vec2Box : BoxInt -> BoxInt -> Box BoxInt (Fin 2)
-vec2Box a b = fromListBox [(FZ, a), (FS FZ, b)]
-
-||| Sparse 3-component vector `Box BoxInt (Fin 3)`.
-public export
-vec3Box : BoxInt -> BoxInt -> BoxInt -> Box BoxInt (Fin 3)
-vec3Box t r s = fromListBox [(FZ, t), (FS FZ, r), (FS (FS FZ), s)]
-
 ||| Canonical symmetric quadrance nested `Box` of `pol`:
 ||| diagonal `p(a)` holds `2 * p(a)^2` and off-diagonal `(a, b)` (`a /= b`) holds `u_{ab}^2`.
 public export
@@ -201,19 +191,17 @@ public export
 metricQuadrance : Ord k => MultisetWeight c => Box (Box c k) k -> Box c k -> c
 metricQuadrance g v = metricDot g v v
 
-||| 2x2 symmetric Gram nested `Box` of vectors `(u, v)` under metric `g`.
+||| Coordinate-free Gram nested `Box` `G_{ij} = <v_i, v_j>_g` (`B * g * B^T`) over any basis rows `basisRows`.
 public export
-gramBox2 : Ord k => Box (Box BoxInt k) k -> Box BoxInt k -> Box BoxInt k -> Box (Box BoxInt (Fin 2)) (Fin 2)
-gramBox2 g u v =
-  setSymEdge FZ (FS FZ) (metricDot g u v)
-    (diagEmbedNested (vec2Box (metricQuadrance g u) (metricQuadrance g v)))
-
-||| Exact 2x2 determinant `m00 * m11 - m01 * m10` over nested `Fin 2 -> Fin 2 -> BoxInt`.
-public export
-detBox2 : Box (Box BoxInt (Fin 2)) (Fin 2) -> BoxInt
-detBox2 m =
-  lookupNestedBox FZ FZ m * lookupNestedBox (FS FZ) (FS FZ) m -
-  lookupNestedBox FZ (FS FZ) m * lookupNestedBox (FS FZ) FZ m
+gramMatrix :
+  Ord k =>
+  Ord a =>
+  MultisetWeight c =>
+  Box (Box c k) k ->
+  Box (Box c k) a ->
+  Box (Box c a) a
+gramMatrix g basisRows =
+  composeNested basisRows (composeNested g (transposeNested basisRows))
 
 ||| Dimension-polymorphic Euclidean (Blue) metric `diag(+1, ..., +1)` over `Fin n`.
 public export
@@ -227,8 +215,8 @@ redMetric = diagEmbedNested (tabulateFinBox (\i => case i of FZ => 1; FS _ => -1
 
 ||| Planar Null (Green) metric `[[0, 1], [1, 0]]` (`Q_g = 2 dx dy`).
 public export
-greenMetric2 : Box (Box BoxInt (Fin 2)) (Fin 2)
-greenMetric2 = setSymEdge FZ (FS FZ) 1 BoxLeaf
+greenMetric : Box (Box BoxInt (Fin 2)) (Fin 2)
+greenMetric = setSymEdge FZ (FS FZ) 1 BoxLeaf
 
 ||| Squaring helper keeping polynomial expressions compact.
 public export
@@ -273,18 +261,6 @@ gramFromEdgeQuadrances {n} q =
       u : Box BoxInt (Fin n)
       u = tabulateFinBox (\_ => 1)
   in subM ((q0 >< u) <+> (u >< q0)) edgeM
-
-||| Exact 3x3 determinant of a symmetric `Fin 3` nested `Box` (`> 0` spherical, `0` flat, `< 0` saddle).
-public export
-detSymBox3 : Box (Box BoxInt (Fin 3)) (Fin 3) -> BoxInt
-detSymBox3 m =
-  let a = lookupNestedBox FZ FZ m
-      b = lookupNestedBox FZ (FS FZ) m
-      c = lookupNestedBox FZ (FS (FS FZ)) m
-      d = lookupNestedBox (FS FZ) (FS FZ) m
-      e = lookupNestedBox (FS FZ) (FS (FS FZ)) m
-      f = lookupNestedBox (FS (FS FZ)) (FS (FS FZ)) m
-  in a * d * f + 2 * b * c * e - a * e * e - d * c * c - f * b * b
 
 --------------------------------------------------------------------------------
 -- 4. COMPILE-TIME `QTT 0` UNIVERSAL AFFINE & CHROMOGEOMETRY PROOFS

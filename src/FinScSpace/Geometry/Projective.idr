@@ -184,34 +184,27 @@ prfTripleSpreadBlueAndRedUniversal = Refl
 
 ||| Antisymmetric cross-product nested `Box` `[v]_x` over `Fin 3`.
 public export
-skewBox3 : Box BoxInt (Fin 3) -> Box (Box BoxInt (Fin 3)) (Fin 3)
-skewBox3 v =
+skewBox : Box BoxInt (Fin 3) -> Box (Box BoxInt (Fin 3)) (Fin 3)
+skewBox v =
   let t = lookupBox FZ v
       r = lookupBox (FS FZ) v
       s = lookupBox (FS (FS FZ)) v
   in fromListAntisymNested [(FZ, FS FZ, negate s), (FZ, FS (FS FZ), r), (FS FZ, FS (FS FZ), negate t)]
 
-||| Symmetric 3D Householder mean-reflection nested `Box` (scaled by 3): `2 J_3 - 3 I_3`.
-public export
-meanReflectionScaled3 : Box (Box BoxInt (Fin 3)) (Fin 3)
-meanReflectionScaled3 =
-  fromListSymNested [(FZ, FS FZ, 2), (FZ, FS (FS FZ), 2), (FS FZ, FS (FS FZ), 2)] <+>
-  diagEmbedNested (vec3Box (-1) (-1) (-1))
-
 public export
 skewBoxG : Box (Box BoxInt (Fin 3)) (Fin 3) -> Box BoxInt (Fin 3) -> Box (Box BoxInt (Fin 3)) (Fin 3)
-skewBoxG g v = composeNested g (skewBox3 v)
+skewBoxG g v = composeNested g (skewBox v)
 
 ||| Scaled `3x3` orthogonal/Lorentz action nested `Box` from `(x, v)` preserving `Q_g` up to `(x^2 + Q_g(v))^2`.
 public export
-frameActionBox3 : Box (Box BoxInt (Fin 3)) (Fin 3) -> BoxInt -> Box BoxInt (Fin 3) -> Box (Box BoxInt (Fin 3)) (Fin 3)
-frameActionBox3 g x v =
+frameActionBox : Box (Box BoxInt (Fin 3)) (Fin 3) -> BoxInt -> Box BoxInt (Fin 3) -> Box (Box BoxInt (Fin 3)) (Fin 3)
+frameActionBox g x v =
   let gv   = actNestedR g v
       base = (x * x) - (v <.> gv)
-      id3  = scaleM base (blueMetric {n = 3})
+      idM  = scaleM base (blueMetric {n = 3})
       symP = scaleM (MkBoxInt 2) (v >< gv)
       skwP = scaleM (MkBoxInt 2 * x) (skewBoxG g v)
-  in id3 <+> symP <+> skwP
+  in idM <+> symP <+> skwP
 
 ||| Five-way causal classification of a `2x2` nested `Box` frame.
 public export
@@ -243,39 +236,37 @@ Show CausalLorentzType where
 -- 4. 2x2 DIHEDRON NESTED `Box`, `D (x) D` QUATERNION, & `QTT 0` PROOFS
 --------------------------------------------------------------------------------
 
+||| Antisymmetric Dihedron unit `J = [[0, -1], [1, 0]]`.
 public export
-unitMatI2, unitMatJ, unitMatR, unitMatS : Box (Box BoxInt (Fin 2)) (Fin 2)
-unitMatI2 = blueMetric {n = 2}
-unitMatJ  = setAntisymEdge FZ (FS FZ) (-1) BoxLeaf
-unitMatR  = greenMetric2
-unitMatS  = redMetric {n = 2}
+unitMatJ : Box (Box BoxInt (Fin 2)) (Fin 2)
+unitMatJ = setAntisymEdge FZ (FS FZ) (-1) BoxLeaf
 
-||| `2x2` Dihedron nested `Box` `x * I2 + t * J + r * R + s * S = [[x+s, r-t], [r+t, x-s]]`.
+||| `2x2` Dihedron nested `Box` `x * I + t * J + r * R + s * S = [[x+s, r-t], [r+t, x-s]]`.
 public export
-dihedron2 : (x, t, r, s : BoxInt) -> Box (Box BoxInt (Fin 2)) (Fin 2)
-dihedron2 x t r s =
-  scaleM x unitMatI2 <+> scaleM t unitMatJ <+> scaleM r unitMatR <+> scaleM s unitMatS
+dihedron : (x, t, r, s : BoxInt) -> Box (Box BoxInt (Fin 2)) (Fin 2)
+dihedron x t r s =
+  scaleM x blueMetric <+> scaleM t unitMatJ <+> scaleM r greenMetric <+> scaleM s redMetric
 
 ||| Parabolic nilpotent generator `epsilon = R - J` (`epsilon^2 == BoxLeaf`).
 public export
-epsilonDihedron2 : Box (Box BoxInt (Fin 2)) (Fin 2)
-epsilonDihedron2 = subM unitMatR unitMatJ
+epsilonDihedron : Box (Box BoxInt (Fin 2)) (Fin 2)
+epsilonDihedron = subM greenMetric unitMatJ
 
-||| Exact `2x2` adjugate via Cayley-Hamilton `tr(M) * I2 - M` (`D * adjugateBox2 D == detBox2 D * I2`).
+||| Exact `2x2` adjugate via Cayley-Hamilton `tr(M) * I - M` (`D * adjugate D == det D * I`).
 public export
-adjugateBox2 : Box (Box BoxInt (Fin 2)) (Fin 2) -> Box (Box BoxInt (Fin 2)) (Fin 2)
-adjugateBox2 m = subM (scaleM (traceNested m) unitMatI2) m
+adjugate : Box (Box BoxInt (Fin 2)) (Fin 2) -> Box (Box BoxInt (Fin 2)) (Fin 2)
+adjugate m = subM (scaleM (traceNested m) blueMetric) m
 
-||| Five-way causal classification of a `2x2` Dihedron nested `Box` via `detBox2` and `traceNested`.
+||| Five-way causal classification of a `2x2` Dihedron nested `Box` via `det` and `traceNested`.
 public export
-classifyDihedron2 : Box (Box BoxInt (Fin 2)) (Fin 2) -> CausalLorentzType
-classifyDihedron2 d =
-  let det = detBox2 d
-      tr  = traceNested d
-  in if boxIsZero det then SingularNullRotor
+classifyDihedron : Box (Box BoxInt (Fin 2)) (Fin 2) -> CausalLorentzType
+classifyDihedron d =
+  let dt = det d
+      tr = traceNested d
+  in if boxIsZero dt then SingularNullRotor
      else if boxIsZero tr then InvolutionHalfTurn
-     else if 4 * det > tr * tr then EllipticSpatialRotation
-     else if 4 * det < tr * tr then HyperbolicLorentzBoost
+     else if 4 * dt > tr * tr then EllipticSpatialRotation
+     else if 4 * dt < tr * tr then HyperbolicLorentzBoost
      else ParabolicNullRotation
 
 ||| Light-cone coordinate box `{ { [] : t + x } : 1, { [] : t - x } : 1 }` in `PureMultiset`.
@@ -301,47 +292,47 @@ wilsonSignedTraceBoxProp dim adj w =
 ||| Quaternion units `{i, j, k}` embedded inside coupled Dihedron pair `D (x) D` as antisymmetric nested `Box`es.
 public export
 quatUnitI, quatUnitJ, quatUnitK : Box (Box BoxInt (Fin 2, Fin 2)) (Fin 2, Fin 2)
-quatUnitI = kroneckerNested (negM unitMatJ) unitMatS
-quatUnitJ = kroneckerNested unitMatI2 unitMatJ
-quatUnitK = kroneckerNested unitMatJ unitMatR
+quatUnitI = kroneckerNested (negM unitMatJ) redMetric
+quatUnitJ = kroneckerNested blueMetric unitMatJ
+quatUnitK = kroneckerNested unitMatJ greenMetric
 
 public export
 0 prfBlueRotorQuadranceAndReflection :
-  (let v1 = vec3Box 1 0 0
-       m1 = frameActionBox3 blueMetric 1 v1
-       v0 = vec3Box 3 (-2) 5
-       w0 = actNestedR m1 v0
-       n1 = 1 + metricQuadrance blueMetric v1
+  (let v1   = fromSeqBox [1, 0, 0]
+       m1   = frameActionBox blueMetric 1 v1
+       v0   = fromSeqBox [3, -2, 5]
+       w0   = actNestedR m1 v0
+       n1   = 1 + metricQuadrance blueMetric v1
+       uAll = tabulateFinBox {n = 3} (\_ => MkBoxInt 1)
+       refl = scaleM (MkBoxInt 2) (uAll >< uAll) `subM` scaleM (MkBoxInt 3) (blueMetric {n = 3})
    in (metricQuadrance blueMetric w0 == n1 * n1 * metricQuadrance blueMetric v0) &&
-      isSymNested FinScSpace.Geometry.Projective.meanReflectionScaled3 &&
-      (actNestedR FinScSpace.Geometry.Projective.meanReflectionScaled3
-                  (actNestedR FinScSpace.Geometry.Projective.meanReflectionScaled3 v0)
-       == scaleM (MkBoxInt 9) v0)) = True
+      isSymNested refl &&
+      (actNestedR refl (actNestedR refl v0) == scaleM (MkBoxInt 9) v0)) = True
 prfBlueRotorQuadranceAndReflection = Refl
 
 public export
 0 prfRedBoostFromPythTriple :
-  (let mB   = frameActionBox3 redMetric 9 (vec3Box 0 0 (-3))
-       wB   = actNestedR mB (vec3Box 1 0 0)
-   in (wB == vec3Box 90 54 0) &&
+  (let mB   = frameActionBox redMetric 9 (fromSeqBox [0, 0, -3])
+       wB   = actNestedR mB (fromSeqBox [1, 0, 0])
+   in (wB == fromSeqBox [90, 54, 0]) &&
       (MkProportion (lookupBox (FS FZ) wB) (lookupBox FZ wB) == MkProportion 3 5)) = True
 prfRedBoostFromPythTriple = Refl
 
 public export
-0 prfDihedronBox2DetAndNilpotent :
-  (let d1  = dihedron2 2 0 1 0
-       d2  = dihedron2 3 0 0 (-1)
+0 prfDihedronBoxDetAndNilpotent :
+  (let d1  = dihedron 2 0 1 0
+       d2  = dihedron 3 0 0 (-1)
        d12 = composeNested d2 d1
-   in (detBox2 d1 == 3) &&
-      (detBox2 d12 == detBox2 d1 * detBox2 d2) &&
-      (composeNested FinScSpace.Geometry.Projective.epsilonDihedron2
-                     FinScSpace.Geometry.Projective.epsilonDihedron2 == BoxLeaf)) = True
-prfDihedronBox2DetAndNilpotent = Refl
+   in (det d1 == 3) &&
+      (det d12 == det d1 * det d2) &&
+      (composeNested FinScSpace.Geometry.Projective.epsilonDihedron
+                     FinScSpace.Geometry.Projective.epsilonDihedron == BoxLeaf)) = True
+prfDihedronBoxDetAndNilpotent = Refl
 
 public export
 0 prfWignerThomasPrecession :
-  (let d1  = dihedron2 3 0 0 (-1)
-       d2  = dihedron2 2 0 1 0
+  (let d1  = dihedron 3 0 0 (-1)
+       d2  = dihedron 2 0 1 0
        p12 = composeNested d1 d2
        p21 = composeNested d2 d1
        t12 = lookupNestedBox (FS FZ) FZ p12 - lookupNestedBox FZ (FS FZ) p12
@@ -354,8 +345,8 @@ public export
   (let gi   = FinScSpace.Geometry.Projective.quatUnitI
        gj   = FinScSpace.Geometry.Projective.quatUnitJ
        gk   = FinScSpace.Geometry.Projective.quatUnitK
-       negI = scaleM (MkBoxInt (-1)) (kroneckerNested FinScSpace.Geometry.Projective.unitMatI2
-                                                      FinScSpace.Geometry.Projective.unitMatI2)
+       iMat = blueMetric {n = 2}
+       negI = scaleM (MkBoxInt (-1)) (kroneckerNested iMat iMat)
    in isCanonicalNestedBox gi &&
       isAntisymNested gi &&
       (nestedNodeCount gi == 4) &&
@@ -368,8 +359,8 @@ prfQuaternionFromDihedronTensor = Refl
 public export
 checkDihedronZ2AndCaretLaw : Bool
 checkDihedronZ2AndCaretLaw =
-  let d1  = dihedron2 2 1 3 (-1)
-      d2  = dihedron2 5 (-2) 1 4
+  let d1  = dihedron 2 1 3 (-1)
+      d2  = dihedron 5 (-2) 1 4
       p1  = partitionDiagOffNested d1
       p2  = partitionDiagOffNested d2
       dd  = snd (partitionDiagOffNested (composeNested (fst p1) (fst p2))) == BoxLeaf
@@ -378,8 +369,8 @@ checkDihedronZ2AndCaretLaw =
       od  = fst (partitionDiagOffNested (composeNested (snd p1) (fst p2))) == BoxLeaf
       x   = polyX
       xIn = scaleChildrenHMSet (-1) x
-      rD  = diagEmbedNested (fromListBox [(the (Fin 2) FZ, MkBoxInt 2), (the (Fin 2) (FS FZ), MkBoxInt 3)])
-      rC  = composeNested unitMatR rD == composeNested (adjugateBox2 rD) unitMatR
+      rD  = diagEmbedNested (fromSeqBox [2, 3])
+      rC  = composeNested greenMetric rD == composeNested (adjugate rD) greenMetric
       lc0 = lightConeBoxHMSet 3 3
       lc1 = lightConeBoxHMSet 3 2
       n0  = caretNestedHMSet lc0 lc0

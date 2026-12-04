@@ -22,31 +22,35 @@ import FinScSpace.Dynamics.ClosedUniverse
 --      5. Localized Sub-Config      : `{ wrapBox pos : +1, { pay : -2 } : +2 }` (`mkLocalizedKey`)
 --------------------------------------------------------------------------------
 
-||| Pure causal interaction-load key `wrapBox (wrapBox loadM)` inside `Configuration`.
+||| Pure signed wrapped channel key `wrapBox { m : w }` inside `Configuration`.
 public export
-mkLoadKey : Configuration -> Configuration
-mkLoadKey loadM = wrapBox (wrapBox loadM)
+mkSignedWrapKey : BoxInt -> Configuration -> Configuration
+mkSignedWrapKey w m = wrapBox (singletonHMSet m w)
 
-||| Decoder for wrapped causal interaction-load keys `mkLoadKey loadM`.
 public export
-unpackLoadKey : Configuration -> Maybe Configuration
-unpackLoadKey entry = do
-  inner <- extractWrapBox entry
-  loadM <- extractWrapBox inner
-  if loadM == emptyHMSet then Nothing else Just loadM
+unpackSignedWrapEntry : Configuration -> Maybe (Configuration, BoxInt)
+unpackSignedWrapEntry entry = do
+  inner  <- extractWrapBox entry
+  (m, w) <- extractHMSetSingleton inner
+  if m == emptyHMSet then Nothing else Just (m, w)
 
-||| Pure local pacing-throttle key `wrapBox { thrM : -1 }` inside `Configuration`.
+||| Decoder for pure signed wrapped keys `mkSignedWrapKey w m`.
 public export
-mkThrottleKey : Configuration -> Configuration
-mkThrottleKey thrM = wrapBox (singletonHMSet thrM (MkBoxInt (-1)))
+unpackSignedWrapKey : BoxInt -> Configuration -> Maybe Configuration
+unpackSignedWrapKey expectedW entry = do
+  (m, w) <- unpackSignedWrapEntry entry
+  if w == expectedW then Just m else Nothing
 
-||| Decoder for wrapped local pacing-throttle keys `mkThrottleKey thrM`.
+||| Pure causal interaction-load (`w = +1`) and pacing-throttle (`w = -1`) keys and decoders.
 public export
-unpackThrottleKey : Configuration -> Maybe Configuration
-unpackThrottleKey entry = do
-  inner <- extractWrapBox entry
-  thrM  <- extractSignedWrap (MkBoxInt (-1)) inner
-  if thrM == emptyHMSet then Nothing else Just thrM
+mkLoadKey, mkThrottleKey : Configuration -> Configuration
+mkLoadKey     = mkSignedWrapKey (MkBoxInt 1)
+mkThrottleKey = mkSignedWrapKey (MkBoxInt (-1))
+
+public export
+unpackLoadKey, unpackThrottleKey : Configuration -> Maybe Configuration
+unpackLoadKey     = unpackSignedWrapKey (MkBoxInt 1)
+unpackThrottleKey = unpackSignedWrapKey (MkBoxInt (-1))
 
 ||| Pure localized sub-configuration key `{ wrapBox pos : +1, { payload : -2 } : +2 }` over any `Configuration` site `pos`.
 public export
@@ -78,7 +82,7 @@ lookupLocalizedAt targetPos (MkHMSet b) =
 public export
 addBalancedUnitDipole : (posK, negK : Configuration) -> Box BoxInt Configuration -> Box BoxInt Configuration
 addBalancedUnitDipole posK negK acc =
-  let MkHMSet d = wrapBox posK - wrapBox negK
+  let MkHMSet d = balancedDipoleHMSet posK negK
   in acc <+> d
 
 public export
@@ -150,31 +154,15 @@ hasSignedUnitPartner oppK mult rootBox =
 public export
 packEvolutionStateToRoot : Box BoxInt Configuration -> EvolutionState PureMultiset -> Configuration
 packEvolutionStateToRoot keptBox st =
-  let bAct = packPolarityBox keptBox st.polarityBox
-      bLd  = packSymDipole mkLoadKey st.loadBox bAct
-      bThr = packSymDipole mkThrottleKey st.throttleBox bLd
+  let bAct = packPolarityBox keptBox (polarityBox st)
+      bLd  = packSymDipole mkLoadKey (loadBox st) bAct
+      bThr = packSymDipole mkThrottleKey (throttleBox st) bLd
   in MkHMSet bThr
 
-public export
-record RootUnpackAcc where
-  constructor MkRootUnpackAcc
-  keptNonField : Box BoxInt Configuration
-  stateData    : EvolutionState PureMultiset
-
-public export
-Eq RootUnpackAcc where
-  a == b = a.keptNonField == b.keptNonField && a.stateData == b.stateData
-
-public export
-Show RootUnpackAcc where
-  show u =
-    "RootUnpackAcc(kept=" ++ show u.keptNonField ++
-    ", state=" ++ show u.stateData ++ ")"
-
-||| Direct single-pass decoder from `root : Configuration` to `EvolutionState PureMultiset`
+||| Direct single-pass decoder from `root : Configuration` to `(keptNonField, EvolutionState PureMultiset)`
 ||| updating only the single target channel per entry (zero per-entry `EvolutionState` / `unionBox` overhead).
 public export
-unpackRootToEvolutionState : Configuration -> RootUnpackAcc
+unpackRootToEvolutionState : Configuration -> (Box BoxInt Configuration, EvolutionState PureMultiset)
 unpackRootToEvolutionState (MkHMSet rootBox) =
   let (kept, pol, ld, thr) =
         foldBox (\entry, mult, (kAcc, pAcc, lAcc, tAcc) =>
@@ -186,22 +174,16 @@ unpackRootToEvolutionState (MkHMSet rootBox) =
                                 then (kAcc, addAtAntisymEdge a b mult pAcc, lAcc, tAcc)
                                 else (kAcc, pAcc, lAcc, tAcc)
                             Nothing =>
-                              case unpackLoadKey entry of
-                                Just loadM =>
-                                  if mult == MkBoxInt 1
-                                    then (kAcc, pAcc, lAcc <+> unpackHMSetToSymBox loadM, tAcc)
-                                    else (kAcc, pAcc, lAcc, tAcc)
-                                Nothing =>
-                                  case unpackThrottleKey entry of
-                                    Just thrM =>
-                                      if mult == MkBoxInt 1
-                                        then (kAcc, pAcc, lAcc, tAcc <+> unpackHMSetToSymBox thrM)
-                                        else (kAcc, pAcc, lAcc, tAcc)
-                                    Nothing =>
-                                      (addAtKeyBox entry mult kAcc, pAcc, lAcc, tAcc))
+                              case unpackSignedWrapEntry entry of
+                                Just (symM, MkBoxInt 1) =>
+                                  (kAcc, pAcc, if mult == MkBoxInt 1 then lAcc <+> unpackHMSetToSymBox symM else lAcc, tAcc)
+                                Just (symM, MkBoxInt (-1)) =>
+                                  (kAcc, pAcc, lAcc, if mult == MkBoxInt 1 then tAcc <+> unpackHMSetToSymBox symM else tAcc)
+                                _ =>
+                                  (addAtKeyBox entry mult kAcc, pAcc, lAcc, tAcc))
                 (BoxLeaf, BoxLeaf, BoxLeaf, BoxLeaf)
                 rootBox
-  in MkRootUnpackAcc kept (MkEvolutionState pol ld thr)
+  in (kept, mkEvolutionState pol ld thr)
 
 ||| Verifies explicitly that every active edge pair, load dipole, and throttle dipole
 ||| inside `root` appears with its canonical opposing partner.
@@ -226,9 +208,9 @@ public export
 stepHereditaryStepsWithRoot : (minDim, steps : Nat) -> DynamicsParams -> Configuration -> Configuration
 stepHereditaryStepsWithRoot _      Z     _      root = root
 stepHereditaryStepsWithRoot minDim steps params root =
-  let unp = unpackRootToEvolutionState root
-      stF = stepDynamicsStepsWith (pureMSetBasis minDim) steps params unp.stateData
-  in packEvolutionStateToRoot unp.keptNonField stF
+  let (kept, st0) = unpackRootToEvolutionState root
+      stF         = stepDynamicsStepsWith (pureMSetBasis minDim) steps params st0
+  in packEvolutionStateToRoot kept stF
 
 public export
 checkTagFreePackUnpackRoundTrip : Bool
@@ -240,17 +222,17 @@ checkTagFreePackUnpackRoundTrip =
       loadB = diagEmbedNested (singletonBox p0 (MkBoxInt 16)) <+> setSymEdge p1 p0 (MkBoxInt 25) BoxLeaf
       thrB  = setSymEdge p0 p1 (MkBoxInt 11) BoxLeaf <+>
               setSymEdge p0 (mkPureCoord [0, 1, 1]) (MkBoxInt (-23)) BoxLeaf
-      st0   = MkEvolutionState (actDp.polarityBox <+> edgeF) loadB thrB
+      st0   = mkEvolutionState (polarityBox actDp <+> edgeF) loadB thrB
       root0 = packEvolutionStateToRoot BoxLeaf st0
-      st1   = (unpackRootToEvolutionState root0).stateData
+      st1   = snd (unpackRootToEvolutionState root0)
   in (sumHMSet root0 == 0) &&
      verifyRootBalancedDipoles root0 &&
-     isSymNested st1.loadBox &&
-     (treeSizeNonZero (activeAxisAtomsOf (pureMSetBasis 2) st1.polarityBox) == 3) &&
-     (treeSizeNonZero (activeUnitAxesOf (pureMSetBasis 2) st1.polarityBox) == 6) &&
-     (st1.polarityBox == st0.polarityBox) &&
-     (st1.loadBox == st0.loadBox) &&
-     (st1.throttleBox == st0.throttleBox)
+     isSymNested (loadBox st1) &&
+     (treeSizeNonZero (activeAxisAtomsOf (pureMSetBasis 2) (polarityBox st1)) == 3) &&
+     (treeSizeNonZero (activeUnitAxesOf (pureMSetBasis 2) (polarityBox st1)) == 6) &&
+     (polarityBox st1 == polarityBox st0) &&
+     (loadBox st1 == loadBox st0) &&
+     (throttleBox st1 == throttleBox st0)
 
 --------------------------------------------------------------------------------
 -- 3. MODEL B: CLOSED OPAQUE 0D `Configuration` COMPUTE (`ClosedBox () Configuration`)
@@ -269,7 +251,7 @@ splitHereditaryFromVacuum :
   (1 u        : ClosedBox () Configuration) ->
   App1 e (ClosedBox () Configuration)
 splitHereditaryFromVacuum posA posB payload =
-  let delta = wrapBox (mkLocalizedKey posA payload) - wrapBox (mkLocalizedKey posB payload)
+  let delta = balancedDipoleHMSet (mkLocalizedKey posA payload) (mkLocalizedKey posB payload)
   in updateClosedWith (\_, root => root <+> delta)
 
 ||| Superposes an arbitrary balanced zero-sum `EvolutionState PureMultiset` directly into `root : Configuration`.
