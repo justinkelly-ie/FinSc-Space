@@ -101,12 +101,12 @@ siteAxisAtoms m = let MkHMSet b = projectToSiteMSet m in supportBox b
 
 ||| Unions `ax.baseAxes` with all emergent positive axis atoms `{ [] : i }` present in `pol`.
 public export
-activeAxisAtomsOf : {form : MaxelForm k k} -> AxisBasis k -> Maxel BoxInt k k form -> Box BoxInt PureMultiset
+activeAxisAtomsOf : AxisBasis k -> Box (Box BoxInt k) k -> Box BoxInt PureMultiset
 activeAxisAtomsOf ax pol =
   if not ax.allowEmergentAxes
     then ax.baseAxes
     else supportBox (ax.baseAxes <+>
-                     foldMapMaxel (\a, b, _ => siteAxisAtoms (ax.toSiteMSet a) <+> siteAxisAtoms (ax.toSiteMSet b)) pol)
+                     foldMapNestedBox (\a, b, _ => siteAxisAtoms (ax.toSiteMSet a) <+> siteAxisAtoms (ax.toSiteMSet b)) pol)
 
 public export
 activeUnitAxesFromAtoms : GroupCoord k => AxisBasis k -> Box BoxInt PureMultiset -> Box BoxInt k
@@ -116,7 +116,7 @@ activeUnitAxesFromAtoms ax atoms =
     else unitStencilBox ax.axisStep atoms
 
 public export
-activeUnitAxesOf : GroupCoord k => {form : MaxelForm k k} -> AxisBasis k -> Maxel BoxInt k k form -> Box BoxInt k
+activeUnitAxesOf : GroupCoord k => AxisBasis k -> Box (Box BoxInt k) k -> Box BoxInt k
 activeUnitAxesOf ax pol =
   if not ax.allowEmergentAxes
     then ax.unitAxes
@@ -183,52 +183,52 @@ public export
 vec3Box : BoxInt -> BoxInt -> BoxInt -> Box BoxInt (Fin 3)
 vec3Box t r s = fromListBox [(FZ, t), (FS FZ, r), (FS (FS FZ), s)]
 
-||| Canonical symmetric quadrance `Maxel` (`SymForm`) of `pol : Maxel BoxInt k k DiagAntisymForm`:
-||| diagonal `(a, a)` holds `2 * p(a)^2` and off-diagonal `(a, b)` (`a < b`) holds `u_{ab}^2`.
+||| Canonical symmetric quadrance nested `Box` of `pol`:
+||| diagonal `p(a)` holds `2 * p(a)^2` and off-diagonal `(a, b)` (`a /= b`) holds `u_{ab}^2`.
 public export
-quadranceOf : Ord k => Maxel BoxInt k k DiagAntisymForm -> Maxel BoxInt k k SymForm
+quadranceOf : Ord k => Box (Box BoxInt k) k -> Box (Box BoxInt k) k
 quadranceOf pol =
-  let (diagSq, offSq) = partitionDiagOffMaxel (pol .*. pol)
-  in scaleM 2 diagSq <+> offSq
+  let (diagSq, offSq) = partitionDiagOffNested (pol .*. pol)
+  in scaleM (MkBoxInt 2) diagSq <+> offSq
 
-||| Bilinear dot product `u^T g v` evaluated over any `Maxel c k k form`.
+||| Bilinear dot product `u^T g v` evaluated over any nested `Box (Box c k) k`.
 public export
-metricDot : Ord k => MultisetWeight c => {form : MaxelForm k k} -> Maxel c k k form -> Box c k -> Box c k -> c
-metricDot g u v = u <.> actMaxelR g v
+metricDot : Ord k => MultisetWeight c => Box (Box c k) k -> Box c k -> Box c k -> c
+metricDot g u v = u <.> actNestedR g v
 
-||| Metric quadrance `Q_g(v) = v^T g v` over any `Maxel c k k form`.
+||| Metric quadrance `Q_g(v) = v^T g v` over any nested `Box (Box c k) k`.
 public export
-metricQuadrance : Ord k => MultisetWeight c => {form : MaxelForm k k} -> Maxel c k k form -> Box c k -> c
+metricQuadrance : Ord k => MultisetWeight c => Box (Box c k) k -> Box c k -> c
 metricQuadrance g v = metricDot g v v
 
-||| 2x2 symmetric Gram `Maxel` of vectors `(u, v)` under metric `g`.
+||| 2x2 symmetric Gram nested `Box` of vectors `(u, v)` under metric `g`.
 public export
-gramMaxel2 : Ord k => Maxel BoxInt k k SymForm -> Box BoxInt k -> Box BoxInt k -> Maxel BoxInt (Fin 2) (Fin 2) SymForm
-gramMaxel2 g u v =
-  setMaxelEdge FZ (FS FZ) (metricDot g u v)
-    (diagEmbedMaxel (vec2Box (metricQuadrance g u) (metricQuadrance g v)))
+gramBox2 : Ord k => Box (Box BoxInt k) k -> Box BoxInt k -> Box BoxInt k -> Box (Box BoxInt (Fin 2)) (Fin 2)
+gramBox2 g u v =
+  setSymEdge FZ (FS FZ) (metricDot g u v)
+    (diagEmbedNested (vec2Box (metricQuadrance g u) (metricQuadrance g v)))
 
-||| Exact 2x2 determinant `m00 * m11 - m01 * m10` over any `MaxelForm (Fin 2) (Fin 2)`.
+||| Exact 2x2 determinant `m00 * m11 - m01 * m10` over nested `Fin 2 -> Fin 2 -> BoxInt`.
 public export
-detMaxel2 : {form : MaxelForm (Fin 2) (Fin 2)} -> Maxel BoxInt (Fin 2) (Fin 2) form -> BoxInt
-detMaxel2 m =
-  lookupMaxel FZ FZ m * lookupMaxel (FS FZ) (FS FZ) m -
-  lookupMaxel FZ (FS FZ) m * lookupMaxel (FS FZ) FZ m
+detBox2 : Box (Box BoxInt (Fin 2)) (Fin 2) -> BoxInt
+detBox2 m =
+  lookupNestedBox FZ FZ m * lookupNestedBox (FS FZ) (FS FZ) m -
+  lookupNestedBox FZ (FS FZ) m * lookupNestedBox (FS FZ) FZ m
 
 ||| Dimension-polymorphic Euclidean (Blue) metric `diag(+1, ..., +1)` over `Fin n`.
 public export
-blueMetric : {n : Nat} -> Maxel BoxInt (Fin n) (Fin n) SymForm
-blueMetric = diagEmbedMaxel (tabulateFinBox (\_ => 1))
+blueMetric : {n : Nat} -> Box (Box BoxInt (Fin n)) (Fin n)
+blueMetric = diagEmbedNested (tabulateFinBox (\_ => 1))
 
 ||| Dimension-polymorphic Lorentz / Minkowski (Red) metric `diag(+1, -1, ..., -1)` over `Fin n`.
 public export
-redMetric : {n : Nat} -> Maxel BoxInt (Fin n) (Fin n) SymForm
-redMetric = diagEmbedMaxel (tabulateFinBox (\i => case i of FZ => 1; FS _ => -1))
+redMetric : {n : Nat} -> Box (Box BoxInt (Fin n)) (Fin n)
+redMetric = diagEmbedNested (tabulateFinBox (\i => case i of FZ => 1; FS _ => -1))
 
 ||| Planar Null (Green) metric `[[0, 1], [1, 0]]` (`Q_g = 2 dx dy`).
 public export
-greenMetric2 : Maxel BoxInt (Fin 2) (Fin 2) SymForm
-greenMetric2 = singletonMaxelEdge {a = Fin 2, b = Fin 2, form = SymForm} FZ (FS FZ) 1
+greenMetric2 : Box (Box BoxInt (Fin 2)) (Fin 2)
+greenMetric2 = setSymEdge FZ (FS FZ) 1 BoxLeaf
 
 ||| Squaring helper keeping polynomial expressions compact.
 public export
@@ -244,46 +244,46 @@ archimedesQuadrea q1 q2 q3 =
   let d = q1 + q2 - q3
   in fromInteger 4 * q1 * q2 - d * d
 
-||| Archimedes' quadrea of triangle `(0, v1, v2)` under any `SymForm` metric `g`.
+||| Archimedes' quadrea of triangle `(0, v1, v2)` under any symmetric nested `Box` metric `g`.
 public export
-triangleQuadrea : Ord k => Maxel BoxInt k k SymForm -> (v1, v2 : Box BoxInt k) -> BoxInt
+triangleQuadrea : Ord k => Box (Box BoxInt k) k -> (v1, v2 : Box BoxInt k) -> BoxInt
 triangleQuadrea g v1 v2 =
   archimedesQuadrea (metricQuadrance g v1) (metricQuadrance g v2) (metricQuadrance g (subM v2 v1))
 
-||| Intrinsic scaled (`2 * G`) `n x n` symmetric vertex Gram `Maxel` from a `SymForm` `(S n)`-vertex
-||| edge-quadrance `Maxel BoxInt (Fin (S n)) (Fin (S n)) SymForm` (`0` = apex, `1..n` = star vertices).
+||| Intrinsic scaled (`2 * G`) `n x n` symmetric vertex Gram nested `Box` from a symmetric `(S n)`-vertex
+||| edge-quadrance `Box (Box BoxInt (Fin (S n))) (Fin (S n))` (`0` = apex, `1..n` = star vertices).
 public export
 gramFromEdgeQuadrances :
   {n : Nat} ->
-  Maxel BoxInt (Fin (S n)) (Fin (S n)) SymForm ->
-  Maxel BoxInt (Fin n) (Fin n) SymForm
+  Box (Box BoxInt (Fin (S n))) (Fin (S n)) ->
+  Box (Box BoxInt (Fin n)) (Fin n)
 gramFromEdgeQuadrances {n} q =
   let q0 : Box BoxInt (Fin n)
-      q0 = foldMapMaxel
+      q0 = foldMapNestedBox
              (\a, b, w => case (a, b) of
                             (FZ, FS i) => singletonBox i w
                             _          => BoxLeaf)
              q
-      edgeM : Maxel BoxInt (Fin n) (Fin n) SymForm
-      edgeM = foldMapMaxel
+      edgeM : Box (Box BoxInt (Fin n)) (Fin n)
+      edgeM = foldMapNestedBox
                 (\a, b, w => case (a, b) of
-                               (FS i, FS j) => if i == j then emptyMaxel else singletonMaxelEdge i j w
-                               _            => emptyMaxel)
+                               (FS i, FS j) => if i == j then BoxLeaf else singletonNestedBox i j w
+                               _            => BoxLeaf)
                 q
       u : Box BoxInt (Fin n)
       u = tabulateFinBox (\_ => 1)
-  in subM (toSymMaxel (MkMaxel ((q0 >< u) <+> (u >< q0)))) edgeM
+  in subM ((q0 >< u) <+> (u >< q0)) edgeM
 
-||| Exact 3x3 determinant of a symmetric `Fin 3` `Maxel` (`> 0` spherical, `0` flat, `< 0` saddle).
+||| Exact 3x3 determinant of a symmetric `Fin 3` nested `Box` (`> 0` spherical, `0` flat, `< 0` saddle).
 public export
-detSymMaxel3 : Maxel BoxInt (Fin 3) (Fin 3) SymForm -> BoxInt
-detSymMaxel3 m =
-  let a = lookupMaxel FZ FZ m
-      b = lookupMaxel FZ (FS FZ) m
-      c = lookupMaxel FZ (FS (FS FZ)) m
-      d = lookupMaxel (FS FZ) (FS FZ) m
-      e = lookupMaxel (FS FZ) (FS (FS FZ)) m
-      f = lookupMaxel (FS (FS FZ)) (FS (FS FZ)) m
+detSymBox3 : Box (Box BoxInt (Fin 3)) (Fin 3) -> BoxInt
+detSymBox3 m =
+  let a = lookupNestedBox FZ FZ m
+      b = lookupNestedBox FZ (FS FZ) m
+      c = lookupNestedBox FZ (FS (FS FZ)) m
+      d = lookupNestedBox (FS FZ) (FS FZ) m
+      e = lookupNestedBox (FS FZ) (FS (FS FZ)) m
+      f = lookupNestedBox (FS (FS FZ)) (FS (FS FZ)) m
   in a * d * f + 2 * b * c * e - a * e * e - d * c * c - f * b * b
 
 --------------------------------------------------------------------------------
@@ -296,10 +296,10 @@ public export
        p0 = [0, 0]
        p1 : Space 2
        p1 = [1, 0]
-       e  = FinScBox.Box.singletonMaxelEdge {form = AntisymForm} p0 p1 (MkBoxInt 12)
-   in (FinScBox.Box.maxelNodeCount e == 1) &&
-      (FinScBox.Box.traceMaxel e == MkBoxInt 0) &&
-      (FinScBox.Box.lookupMaxel p1 p0 e == MkBoxInt (-12))) = True
+       e  = FinScBox.Box.setAntisymEdge p0 p1 (MkBoxInt 12) BoxLeaf
+   in (FinScBox.Box.nestedNodeCount e == 2) &&
+      (FinScBox.Box.traceNested e == MkBoxInt 0) &&
+      (FinScBox.Box.lookupNestedBox p1 p0 e == MkBoxInt (-12))) = True
 prfAntisymSingleEdge = Refl
 
 public export

@@ -92,10 +92,10 @@ public export
 propGe : Proportion -> Proportion -> Bool
 propGe p1 p2 = propLe p2 p1
 
-||| Rational spread between vectors `u, v` under any `SymForm` metric `g`:
+||| Rational spread between vectors `u, v` under any symmetric nested `Box` metric `g`:
 ||| `s_g(u, v) = (Q_g(u) Q_g(v) - (<u, v>_g)^2) / (Q_g(u) * Q_g(v))`.
 public export
-spreadBetween : Ord k => Maxel BoxInt k k SymForm -> Box BoxInt k -> Box BoxInt k -> Proportion
+spreadBetween : Ord k => Box (Box BoxInt k) k -> Box BoxInt k -> Box BoxInt k -> Proportion
 spreadBetween g u v =
   let qU = metricQuadrance g u
       qV = metricQuadrance g v
@@ -104,14 +104,14 @@ spreadBetween g u v =
 
 ||| Three vertex spreads `(s1, s2, s3)` opposite sides `(v2 - v1, v2, v1)` under metric `g`.
 public export
-triangleSpreads : Ord k => Maxel BoxInt k k SymForm -> (v1, v2 : Box BoxInt k) -> (Proportion, Proportion, Proportion)
+triangleSpreads : Ord k => Box (Box BoxInt k) k -> (v1, v2 : Box BoxInt k) -> (Proportion, Proportion, Proportion)
 triangleSpreads g v1 v2 =
   let v3 = subM v2 v1
   in (spreadBetween g v2 v3, spreadBetween g v1 v3, spreadBetween g v1 v2)
 
 ||| Rational cross `c_g(u, v) = (<u, v>_g)^2 / (Q_g(u) * Q_g(v)) = 1 - s_g(u, v)` (`= gamma^2` under `redMetric`).
 public export
-crossBetween : Ord k => Maxel BoxInt k k SymForm -> Box BoxInt k -> Box BoxInt k -> Proportion
+crossBetween : Ord k => Box (Box BoxInt k) k -> Box BoxInt k -> Box BoxInt k -> Proportion
 crossBetween g u v =
   let qU = metricQuadrance g u
       qV = metricQuadrance g v
@@ -182,38 +182,38 @@ prfTripleSpreadBlueAndRedUniversal = Refl
 -- 3. UNIFIED METRIC-PARAMETERIZED `Rotor` (`SO(3; Q)` & `SO(1, 2; Q)` DIHEDRONS)
 --------------------------------------------------------------------------------
 
-||| Half-stored antisymmetric cross-product `Maxel` `[v]_x` over `Fin 3`.
+||| Antisymmetric cross-product nested `Box` `[v]_x` over `Fin 3`.
 public export
-skewMaxel3 : Box BoxInt (Fin 3) -> Maxel BoxInt (Fin 3) (Fin 3) AntisymForm
-skewMaxel3 v =
+skewBox3 : Box BoxInt (Fin 3) -> Box (Box BoxInt (Fin 3)) (Fin 3)
+skewBox3 v =
   let t = lookupBox FZ v
       r = lookupBox (FS FZ) v
       s = lookupBox (FS (FS FZ)) v
-  in fromListMaxel [(FZ, FS FZ, negate s), (FZ, FS (FS FZ), r), (FS FZ, FS (FS FZ), negate t)]
+  in fromListAntisymNested [(FZ, FS FZ, negate s), (FZ, FS (FS FZ), r), (FS FZ, FS (FS FZ), negate t)]
 
-||| Half-stored symmetric 3D Householder mean-reflection `Maxel` (scaled by 3): `2 J_3 - 3 I_3`.
+||| Symmetric 3D Householder mean-reflection nested `Box` (scaled by 3): `2 J_3 - 3 I_3`.
 public export
-meanReflectionScaled3 : Maxel BoxInt (Fin 3) (Fin 3) SymForm
+meanReflectionScaled3 : Box (Box BoxInt (Fin 3)) (Fin 3)
 meanReflectionScaled3 =
-  fromListMaxel [(FZ, FS FZ, 2), (FZ, FS (FS FZ), 2), (FS FZ, FS (FS FZ), 2)] <+>
-  diagEmbedMaxel (vec3Box (-1) (-1) (-1))
+  fromListSymNested [(FZ, FS FZ, 2), (FZ, FS (FS FZ), 2), (FS FZ, FS (FS FZ), 2)] <+>
+  diagEmbedNested (vec3Box (-1) (-1) (-1))
 
 public export
-skewMaxelG : Maxel BoxInt (Fin 3) (Fin 3) SymForm -> Box BoxInt (Fin 3) -> Maxel BoxInt (Fin 3) (Fin 3) GeneralForm
-skewMaxelG g v = composeMaxel (toGeneralMaxel g) (toGeneralMaxel (skewMaxel3 v))
+skewBoxG : Box (Box BoxInt (Fin 3)) (Fin 3) -> Box BoxInt (Fin 3) -> Box (Box BoxInt (Fin 3)) (Fin 3)
+skewBoxG g v = composeNested g (skewBox3 v)
 
-||| Scaled `3x3` orthogonal/Lorentz action `Maxel` from `(x, v)` preserving `Q_g` up to `(x^2 + Q_g(v))^2`.
+||| Scaled `3x3` orthogonal/Lorentz action nested `Box` from `(x, v)` preserving `Q_g` up to `(x^2 + Q_g(v))^2`.
 public export
-frameActionMaxel3 : Maxel BoxInt (Fin 3) (Fin 3) SymForm -> BoxInt -> Box BoxInt (Fin 3) -> Maxel BoxInt (Fin 3) (Fin 3) GeneralForm
-frameActionMaxel3 g x v =
-  let gv   = actMaxelR g v
+frameActionBox3 : Box (Box BoxInt (Fin 3)) (Fin 3) -> BoxInt -> Box BoxInt (Fin 3) -> Box (Box BoxInt (Fin 3)) (Fin 3)
+frameActionBox3 g x v =
+  let gv   = actNestedR g v
       base = (x * x) - (v <.> gv)
-      id3  = toGeneralMaxel (scaleM base (blueMetric {n = 3}))
-      symP = MkMaxel (scaleM (MkBoxInt 2) (v >< gv))
-      skwP = scaleM (MkBoxInt 2 * x) (skewMaxelG g v)
+      id3  = scaleM base (blueMetric {n = 3})
+      symP = scaleM (MkBoxInt 2) (v >< gv)
+      skwP = scaleM (MkBoxInt 2 * x) (skewBoxG g v)
   in id3 <+> symP <+> skwP
 
-||| Five-way causal classification of a `2x2` `Maxel` frame.
+||| Five-way causal classification of a `2x2` nested `Box` frame.
 public export
 data CausalLorentzType
   = EllipticSpatialRotation
@@ -240,38 +240,38 @@ Show CausalLorentzType where
   show SingularNullRotor       = "SingularNullRotor"
 
 --------------------------------------------------------------------------------
--- 4. 2x2 DIHEDRON `Maxel`, `D (x) D` QUATERNION `AntisymForm`, & `QTT 0` PROOFS
+-- 4. 2x2 DIHEDRON NESTED `Box`, `D (x) D` QUATERNION, & `QTT 0` PROOFS
 --------------------------------------------------------------------------------
 
 public export
-unitMatI2, unitMatJ, unitMatR, unitMatS : Maxel BoxInt (Fin 2) (Fin 2) GeneralForm
-unitMatI2 = toGeneralMaxel (blueMetric {n = 2})
-unitMatJ  = toGeneralMaxel (singletonMaxelEdge {form = AntisymForm} FZ (FS FZ) (-1))
-unitMatR  = toGeneralMaxel greenMetric2
-unitMatS  = toGeneralMaxel (redMetric {n = 2})
+unitMatI2, unitMatJ, unitMatR, unitMatS : Box (Box BoxInt (Fin 2)) (Fin 2)
+unitMatI2 = blueMetric {n = 2}
+unitMatJ  = setAntisymEdge FZ (FS FZ) (-1) BoxLeaf
+unitMatR  = greenMetric2
+unitMatS  = redMetric {n = 2}
 
-||| `2x2` Dihedron `Maxel` `x * I2 + t * J + r * R + s * S = [[x+s, r-t], [r+t, x-s]]`.
+||| `2x2` Dihedron nested `Box` `x * I2 + t * J + r * R + s * S = [[x+s, r-t], [r+t, x-s]]`.
 public export
-dihedron2 : (x, t, r, s : BoxInt) -> Maxel BoxInt (Fin 2) (Fin 2) GeneralForm
+dihedron2 : (x, t, r, s : BoxInt) -> Box (Box BoxInt (Fin 2)) (Fin 2)
 dihedron2 x t r s =
   scaleM x unitMatI2 <+> scaleM t unitMatJ <+> scaleM r unitMatR <+> scaleM s unitMatS
 
-||| Parabolic nilpotent generator `epsilon = R - J` (`epsilon^2 == emptyMaxel`).
+||| Parabolic nilpotent generator `epsilon = R - J` (`epsilon^2 == BoxLeaf`).
 public export
-epsilonDihedronMaxel2 : Maxel BoxInt (Fin 2) (Fin 2) GeneralForm
-epsilonDihedronMaxel2 = subM unitMatR unitMatJ
+epsilonDihedron2 : Box (Box BoxInt (Fin 2)) (Fin 2)
+epsilonDihedron2 = subM unitMatR unitMatJ
 
-||| Exact `2x2` adjugate via Cayley-Hamilton `tr(M) * I2 - M` (`D * adjugateMaxel2 D == detMaxel2 D * I2`).
+||| Exact `2x2` adjugate via Cayley-Hamilton `tr(M) * I2 - M` (`D * adjugateBox2 D == detBox2 D * I2`).
 public export
-adjugateMaxel2 : Maxel BoxInt (Fin 2) (Fin 2) GeneralForm -> Maxel BoxInt (Fin 2) (Fin 2) GeneralForm
-adjugateMaxel2 m = subM (scaleM (traceMaxel m) unitMatI2) m
+adjugateBox2 : Box (Box BoxInt (Fin 2)) (Fin 2) -> Box (Box BoxInt (Fin 2)) (Fin 2)
+adjugateBox2 m = subM (scaleM (traceNested m) unitMatI2) m
 
-||| Five-way causal classification of a `2x2` Dihedron `Maxel` via `detMaxel2` and `traceMaxel`.
+||| Five-way causal classification of a `2x2` Dihedron nested `Box` via `detBox2` and `traceNested`.
 public export
-classifyDihedron2 : Maxel BoxInt (Fin 2) (Fin 2) GeneralForm -> CausalLorentzType
+classifyDihedron2 : Box (Box BoxInt (Fin 2)) (Fin 2) -> CausalLorentzType
 classifyDihedron2 d =
-  let det = detMaxel2 d
-      tr  = traceMaxel d
+  let det = detBox2 d
+      tr  = traceNested d
   in if boxIsZero det then SingularNullRotor
      else if boxIsZero tr then InvolutionHalfTurn
      else if 4 * det > tr * tr then EllipticSpatialRotation
@@ -285,81 +285,111 @@ lightConeBoxHMSet t x =
   wrapBox (scalarKeyHMSet (t + x)) <+> wrapBox (scalarKeyHMSet (t - x))
 
 ||| Scale-free projective signed trace invariant `sgn(tr) * tr^2 / (dim * tr(W * adj(W)))`
-||| of any `dim`-dimensional `Maxel BoxInt a a GeneralForm` Wilson loop.
+||| of any `dim`-dimensional nested `Box (Box BoxInt a) a` Wilson loop.
 public export
-wilsonSignedTraceMaxelProp :
+wilsonSignedTraceBoxProp :
   Ord a =>
   (dim : BoxInt) ->
-  (adj : Maxel BoxInt a a GeneralForm -> Maxel BoxInt a a GeneralForm) ->
-  Maxel BoxInt a a GeneralForm ->
+  (adj : Box (Box BoxInt a) a -> Box (Box BoxInt a) a) ->
+  Box (Box BoxInt a) a ->
   Proportion
-wilsonSignedTraceMaxelProp dim adj w =
-  let tr  = traceMaxel w
-      nrm = traceMaxel (composeMaxel w (adj w))
+wilsonSignedTraceBoxProp dim adj w =
+  let tr  = traceNested w
+      nrm = traceNested (composeNested w (adj w))
   in MkProportion (tr * abs tr) (dim * nrm)
 
-||| Quaternion units `{i, j, k}` embedded inside coupled Dihedron pair `D (x) D` as half-stored `AntisymForm` `Maxel`s.
+||| Quaternion units `{i, j, k}` embedded inside coupled Dihedron pair `D (x) D` as antisymmetric nested `Box`es.
 public export
-quatUnitI, quatUnitJ, quatUnitK : Maxel BoxInt (Fin 2, Fin 2) (Fin 2, Fin 2) AntisymForm
-quatUnitI = toAntisymMaxel (kroneckerMaxel (negM unitMatJ) unitMatS)
-quatUnitJ = toAntisymMaxel (kroneckerMaxel unitMatI2 unitMatJ)
-quatUnitK = toAntisymMaxel (kroneckerMaxel unitMatJ unitMatR)
+quatUnitI, quatUnitJ, quatUnitK : Box (Box BoxInt (Fin 2, Fin 2)) (Fin 2, Fin 2)
+quatUnitI = kroneckerNested (negM unitMatJ) unitMatS
+quatUnitJ = kroneckerNested unitMatI2 unitMatJ
+quatUnitK = kroneckerNested unitMatJ unitMatR
 
 public export
 0 prfBlueRotorQuadranceAndReflection :
   (let v1 = vec3Box 1 0 0
-       m1 = frameActionMaxel3 blueMetric 1 v1
+       m1 = frameActionBox3 blueMetric 1 v1
        v0 = vec3Box 3 (-2) 5
-       w0 = actMaxelR m1 v0
+       w0 = actNestedR m1 v0
        n1 = 1 + metricQuadrance blueMetric v1
    in (metricQuadrance blueMetric w0 == n1 * n1 * metricQuadrance blueMetric v0) &&
-      isSymMaxel FinScSpace.Geometry.Projective.meanReflectionScaled3 &&
-      (actMaxelR (toGeneralMaxel FinScSpace.Geometry.Projective.meanReflectionScaled3)
-                 (actMaxelR (toGeneralMaxel FinScSpace.Geometry.Projective.meanReflectionScaled3) v0)
+      isSymNested FinScSpace.Geometry.Projective.meanReflectionScaled3 &&
+      (actNestedR FinScSpace.Geometry.Projective.meanReflectionScaled3
+                  (actNestedR FinScSpace.Geometry.Projective.meanReflectionScaled3 v0)
        == scaleM (MkBoxInt 9) v0)) = True
 prfBlueRotorQuadranceAndReflection = Refl
 
 public export
 0 prfRedBoostFromPythTriple :
-  (let mB   = frameActionMaxel3 redMetric 9 (vec3Box 0 0 (-3))
-       wB   = actMaxelR mB (vec3Box 1 0 0)
+  (let mB   = frameActionBox3 redMetric 9 (vec3Box 0 0 (-3))
+       wB   = actNestedR mB (vec3Box 1 0 0)
    in (wB == vec3Box 90 54 0) &&
       (MkProportion (lookupBox (FS FZ) wB) (lookupBox FZ wB) == MkProportion 3 5)) = True
 prfRedBoostFromPythTriple = Refl
 
 public export
-0 prfDihedronMaxel2DetAndNilpotent :
+0 prfDihedronBox2DetAndNilpotent :
   (let d1  = dihedron2 2 0 1 0
        d2  = dihedron2 3 0 0 (-1)
-       d12 = composeMaxel d2 d1
-   in (detMaxel2 d1 == 3) &&
-      (detMaxel2 d12 == detMaxel2 d1 * detMaxel2 d2) &&
-      (composeMaxel FinScSpace.Geometry.Projective.epsilonDihedronMaxel2
-                    FinScSpace.Geometry.Projective.epsilonDihedronMaxel2 == emptyMaxel)) = True
-prfDihedronMaxel2DetAndNilpotent = Refl
+       d12 = composeNested d2 d1
+   in (detBox2 d1 == 3) &&
+      (detBox2 d12 == detBox2 d1 * detBox2 d2) &&
+      (composeNested FinScSpace.Geometry.Projective.epsilonDihedron2
+                     FinScSpace.Geometry.Projective.epsilonDihedron2 == BoxLeaf)) = True
+prfDihedronBox2DetAndNilpotent = Refl
 
 public export
 0 prfWignerThomasPrecession :
   (let d1  = dihedron2 3 0 0 (-1)
        d2  = dihedron2 2 0 1 0
-       p12 = composeMaxel d1 d2
-       p21 = composeMaxel d2 d1
-       t12 = lookupMaxel (FS FZ) FZ p12 - lookupMaxel FZ (FS FZ) p12
-       t21 = lookupMaxel (FS FZ) FZ p21 - lookupMaxel FZ (FS FZ) p21
+       p12 = composeNested d1 d2
+       p21 = composeNested d2 d1
+       t12 = lookupNestedBox (FS FZ) FZ p12 - lookupNestedBox FZ (FS FZ) p12
+       t21 = lookupNestedBox (FS FZ) FZ p21 - lookupNestedBox FZ (FS FZ) p21
    in (t12 /= 0) && (t12 == negate t21)) = True
 prfWignerThomasPrecession = Refl
 
 public export
 0 prfQuaternionFromDihedronTensor :
-  (let gi   = toGeneralMaxel FinScSpace.Geometry.Projective.quatUnitI
-       gj   = toGeneralMaxel FinScSpace.Geometry.Projective.quatUnitJ
-       gk   = toGeneralMaxel FinScSpace.Geometry.Projective.quatUnitK
-       negI = scaleM (MkBoxInt (-1)) (kroneckerMaxel FinScSpace.Geometry.Projective.unitMatI2
+  (let gi   = FinScSpace.Geometry.Projective.quatUnitI
+       gj   = FinScSpace.Geometry.Projective.quatUnitJ
+       gk   = FinScSpace.Geometry.Projective.quatUnitK
+       negI = scaleM (MkBoxInt (-1)) (kroneckerNested FinScSpace.Geometry.Projective.unitMatI2
                                                       FinScSpace.Geometry.Projective.unitMatI2)
-   in isCanonicalMaxel FinScSpace.Geometry.Projective.quatUnitI &&
-      (maxelNodeCount FinScSpace.Geometry.Projective.quatUnitI == 2) &&
-      (composeMaxel gi gi == negI) &&
-      (composeMaxel gj gj == negI) &&
-      (composeMaxel gk gk == negI) &&
-      (composeMaxel gi gj == gk)) = True
+   in isCanonicalNestedBox gi &&
+      isAntisymNested gi &&
+      (nestedNodeCount gi == 4) &&
+      (composeNested gi gi == negI) &&
+      (composeNested gj gj == negI) &&
+      (composeNested gk gk == negI) &&
+      (composeNested gi gj == gk)) = True
 prfQuaternionFromDihedronTensor = Refl
+
+public export
+checkDihedronZ2AndCaretLaw : Bool
+checkDihedronZ2AndCaretLaw =
+  let d1  = dihedron2 2 1 3 (-1)
+      d2  = dihedron2 5 (-2) 1 4
+      p1  = partitionDiagOffNested d1
+      p2  = partitionDiagOffNested d2
+      dd  = snd (partitionDiagOffNested (composeNested (fst p1) (fst p2))) == BoxLeaf
+      oo  = snd (partitionDiagOffNested (composeNested (snd p1) (snd p2))) == BoxLeaf
+      do_ = fst (partitionDiagOffNested (composeNested (fst p1) (snd p2))) == BoxLeaf
+      od  = fst (partitionDiagOffNested (composeNested (snd p1) (fst p2))) == BoxLeaf
+      x   = polyX
+      xIn = scaleChildrenHMSet (-1) x
+      rD  = diagEmbedNested (fromListBox [(the (Fin 2) FZ, MkBoxInt 2), (the (Fin 2) (FS FZ), MkBoxInt 3)])
+      rC  = composeNested unitMatR rD == composeNested (adjugateBox2 rD) unitMatR
+      lc0 = lightConeBoxHMSet 3 3
+      lc1 = lightConeBoxHMSet 3 2
+      n0  = caretNestedHMSet lc0 lc0
+      n1  = caretNestedHMSet lc1 lc1
+  in dd && oo && do_ && od && rC &&
+     (x * xIn == 1) &&
+     (fst n0 /= emptyHMSet) &&
+     (fst n1 == emptyHMSet) &&
+     (snd n1 == caretHMSet lc1 lc1)
+
+public export
+0 prfDihedronZ2AndCaretLaw : FinScSpace.Geometry.Projective.checkDihedronZ2AndCaretLaw = True
+prfDihedronZ2AndCaretLaw = Refl

@@ -87,48 +87,54 @@ hasBalancedPartner oppK mult rootBox =
   let expOpp = negWeight mult
   in not (boxIsZero expOpp) && lookupBox oppK rootBox == expOpp
 
-||| Packs diagonal sites (`a == b -> a`) and stored off-diagonal edges (`mkEdgeKey a b`) via `partitionDiagOffMaxel`.
+||| Packs diagonal sites (`a == b -> a`) and off-diagonal edges (`mkEdgeKey a b`),
+||| optionally keeping only upper-triangle `a < b` when packing symmetric load/throttle channels.
 public export
-packMaxelEntries :
-  {form : MaxelForm PureMultiset PureMultiset} ->
-  Maxel BoxInt PureMultiset PureMultiset form ->
+packNestedEntries :
+  (symOnly : Bool) ->
+  Box (Box BoxInt PureMultiset) PureMultiset ->
   Box BoxInt Configuration
-packMaxelEntries m =
-  let (diagM, offM) = partitionDiagOffMaxel m
-  in diagBox diagM <+> mapBox (uncurry mkEdgeKey) offM.rawMaxelBox
+packNestedEntries symOnly =
+  foldNestedBox
+    (\a, b, w, acc =>
+       if a == b then setBox a w acc
+       else if not symOnly || a < b then setBox (mkEdgeKey a b) w acc
+       else acc)
+    BoxLeaf
 
 ||| Packs active polarity sites (`a == b -> a`) and balanced directed-edge pairs (`mkEdgeKey a b : +w`, `mkEdgeKey b a : -w`).
 public export
 packPolarityBox :
   Box BoxInt Configuration ->
-  Maxel BoxInt PureMultiset PureMultiset DiagAntisymForm ->
+  Box (Box BoxInt PureMultiset) PureMultiset ->
   Box BoxInt Configuration
-packPolarityBox initBox pol = initBox <+> packMaxelEntries (toGeneralMaxel pol)
+packPolarityBox initBox pol = initBox <+> packNestedEntries False pol
 
 public export
-packSymMaxelToHMSet : Maxel BoxInt PureMultiset PureMultiset SymForm -> Configuration
-packSymMaxelToHMSet = MkHMSet . packMaxelEntries
+packSymBoxToHMSet : Box (Box BoxInt PureMultiset) PureMultiset -> Configuration
+packSymBoxToHMSet = MkHMSet . packNestedEntries True
 
 public export
-unpackHMSetToSymMaxel : Configuration -> Maxel BoxInt PureMultiset PureMultiset SymForm
-unpackHMSetToSymMaxel (MkHMSet b) =
-  foldMapBox {m = Maxel BoxInt PureMultiset PureMultiset SymForm}
-    (\entry, mult =>
+unpackHMSetToSymBox : Configuration -> Box (Box BoxInt PureMultiset) PureMultiset
+unpackHMSetToSymBox (MkHMSet b) =
+  foldBox
+    (\entry, mult, acc =>
        if isSiteKey entry
-         then singletonMaxelEdge entry entry mult
+         then setNestedBox entry entry mult acc
          else case unpackEdgeKey entry of
-                Just (a, b) => singletonMaxelEdge a b mult
-                Nothing     => emptyMaxel)
+                Just (a, b) => addAtSymEdge a b mult acc
+                Nothing     => acc)
+    BoxLeaf
     b
 
 public export
 packSymDipole :
   (Configuration -> Configuration) ->
-  Maxel BoxInt PureMultiset PureMultiset SymForm ->
+  Box (Box BoxInt PureMultiset) PureMultiset ->
   Box BoxInt Configuration ->
   Box BoxInt Configuration
-packSymDipole mkKey maxel acc =
-  let m = packSymMaxelToHMSet maxel
+packSymDipole mkKey nestedM acc =
+  let m = packSymBoxToHMSet nestedM
   in if m == emptyHMSet
        then acc
        else addBalancedUnitDipole (mkKey m) (mkKey (-m)) acc
@@ -144,9 +150,9 @@ hasSignedUnitPartner oppK mult rootBox =
 public export
 packEvolutionStateToRoot : Box BoxInt Configuration -> EvolutionState PureMultiset -> Configuration
 packEvolutionStateToRoot keptBox st =
-  let bAct = packPolarityBox keptBox st.polarityMaxel
-      bLd  = packSymDipole mkLoadKey st.loadMaxel bAct
-      bThr = packSymDipole mkThrottleKey st.throttleMaxel bLd
+  let bAct = packPolarityBox keptBox st.polarityBox
+      bLd  = packSymDipole mkLoadKey st.loadBox bAct
+      bThr = packSymDipole mkThrottleKey st.throttleBox bLd
   in MkHMSet bThr
 
 public export
@@ -173,27 +179,27 @@ unpackRootToEvolutionState (MkHMSet rootBox) =
   let (kept, pol, ld, thr) =
         foldBox (\entry, mult, (kAcc, pAcc, lAcc, tAcc) =>
                    if isSiteKey entry
-                     then (kAcc, addAtMaxelEdge entry entry mult pAcc, lAcc, tAcc)
+                     then (kAcc, addAtNestedBox entry entry mult pAcc, lAcc, tAcc)
                      else case unpackEdgeKey entry of
                             Just (a, b) =>
                               if compare a b == LT
-                                then (kAcc, addAtMaxelEdge a b mult pAcc, lAcc, tAcc)
+                                then (kAcc, addAtAntisymEdge a b mult pAcc, lAcc, tAcc)
                                 else (kAcc, pAcc, lAcc, tAcc)
                             Nothing =>
                               case unpackLoadKey entry of
                                 Just loadM =>
                                   if mult == MkBoxInt 1
-                                    then (kAcc, pAcc, lAcc <+> unpackHMSetToSymMaxel loadM, tAcc)
+                                    then (kAcc, pAcc, lAcc <+> unpackHMSetToSymBox loadM, tAcc)
                                     else (kAcc, pAcc, lAcc, tAcc)
                                 Nothing =>
                                   case unpackThrottleKey entry of
                                     Just thrM =>
                                       if mult == MkBoxInt 1
-                                        then (kAcc, pAcc, lAcc, tAcc <+> unpackHMSetToSymMaxel thrM)
+                                        then (kAcc, pAcc, lAcc, tAcc <+> unpackHMSetToSymBox thrM)
                                         else (kAcc, pAcc, lAcc, tAcc)
                                     Nothing =>
                                       (addAtKeyBox entry mult kAcc, pAcc, lAcc, tAcc))
-                (BoxLeaf, emptyMaxel, emptyMaxel, emptyMaxel)
+                (BoxLeaf, BoxLeaf, BoxLeaf, BoxLeaf)
                 rootBox
   in MkRootUnpackAcc kept (MkEvolutionState pol ld thr)
 
@@ -230,21 +236,21 @@ checkTagFreePackUnpackRoundTrip =
   let actDp = seedBoundDipole (pureMSetBasis 3) [2, 1, 3] [2, 1, 4] 3
       p0    = mkPureCoord [0, 0, 0]
       p1    = mkPureCoord [1, 0, 1]
-      edgeF = singletonMaxelEdge {form = DiagAntisymForm} p1 p0 (MkBoxInt 5)
-      loadB = diagEmbedMaxel (singletonBox p0 (MkBoxInt 16)) <+> singletonMaxelEdge p1 p0 (MkBoxInt 25)
-      thrB  = singletonMaxelEdge p0 p1 (MkBoxInt 11) <+>
-              singletonMaxelEdge p0 (mkPureCoord [0, 1, 1]) (MkBoxInt (-23))
-      st0   = MkEvolutionState (actDp.polarityMaxel <+> edgeF) loadB thrB
+      edgeF = setAntisymEdge p1 p0 (MkBoxInt 5) BoxLeaf
+      loadB = diagEmbedNested (singletonBox p0 (MkBoxInt 16)) <+> setSymEdge p1 p0 (MkBoxInt 25) BoxLeaf
+      thrB  = setSymEdge p0 p1 (MkBoxInt 11) BoxLeaf <+>
+              setSymEdge p0 (mkPureCoord [0, 1, 1]) (MkBoxInt (-23)) BoxLeaf
+      st0   = MkEvolutionState (actDp.polarityBox <+> edgeF) loadB thrB
       root0 = packEvolutionStateToRoot BoxLeaf st0
       st1   = (unpackRootToEvolutionState root0).stateData
   in (sumHMSet root0 == 0) &&
      verifyRootBalancedDipoles root0 &&
-     isSymMaxel st1.loadMaxel &&
-     (treeSizeNonZero (activeAxisAtomsOf (pureMSetBasis 2) st1.polarityMaxel) == 3) &&
-     (treeSizeNonZero (activeUnitAxesOf (pureMSetBasis 2) st1.polarityMaxel) == 6) &&
-     (st1.polarityMaxel == st0.polarityMaxel) &&
-     (st1.loadMaxel == st0.loadMaxel) &&
-     (st1.throttleMaxel == st0.throttleMaxel)
+     isSymNested st1.loadBox &&
+     (treeSizeNonZero (activeAxisAtomsOf (pureMSetBasis 2) st1.polarityBox) == 3) &&
+     (treeSizeNonZero (activeUnitAxesOf (pureMSetBasis 2) st1.polarityBox) == 6) &&
+     (st1.polarityBox == st0.polarityBox) &&
+     (st1.loadBox == st0.loadBox) &&
+     (st1.throttleBox == st0.throttleBox)
 
 --------------------------------------------------------------------------------
 -- 3. MODEL B: CLOSED OPAQUE 0D `Configuration` COMPUTE (`ClosedBox () Configuration`)
